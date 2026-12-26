@@ -6,12 +6,13 @@ struct Uniforms {
     float2 page;      // page size, points
     float2 normal;
     float2 tangent;
+    float2 origin;    // book point in the screen's corner
     float originX;    // spine position on screen, points
     float radius;     // cylinder radius
     float maxRadius;
     float side;       // 1: sheet on the right, -1: on the left
     float corner;     // sheet corner radius
-    float pixel;      // points per pixel
+    float pixel;      // book points per pixel
     float crease;     // spine shading strength
     float turning;    // 0 when the book lies flat
 };
@@ -56,7 +57,7 @@ fragment float4 bookFragment(Varying in [[stage_in]],
                              texture2d<float> front [[texture(1)]],   // sheet, side being left
                              texture2d<float> back [[texture(2)]],    // sheet, side being revealed
                              texture2d<float> under [[texture(3)]]) { // page beneath the sheet
-    float2 p = in.position.xy * u.pixel;
+    float2 p = in.position.xy * u.pixel + u.origin;
     p.x = (p.x - u.originX) * u.side;
 
     float3 below = (p.x < 0 ? sample(still, p.x + u.page.x, p.y, u)

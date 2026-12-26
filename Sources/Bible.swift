@@ -1,6 +1,6 @@
 import Foundation
 
-nonisolated enum Version: String, CaseIterable, Sendable {
+nonisolated enum Version: String, Codable, CaseIterable, Sendable {
     // The raw value is the folder in Resources/Bible.
     case riveduta = "riv", diodati = "dio", libera = "fbl"
 

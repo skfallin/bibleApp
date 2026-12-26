@@ -1,0 +1,56 @@
+/// Bibles number a few verses differently. The Riveduta is the reference; the others list where they depart from it.
+/// Found by comparing the texts word by word.
+nonisolated enum Numbering {
+    /// Verses first...last of the Riveduta start at `to` in the other Bible.
+    private typealias Run = (first: Int, last: Int, to: Int)
+
+    private static let runs: [Version: [String: [Run]]] = [
+        .libera: ["ROM": [(16025, 16027, 14024)]],
+        .diodati: [
+            "GEN": [(35023, 35029, 35024)],
+            "EXO": [(36001, 36001, 35036), (36002, 36038, 36001)],
+            "NUM": [(8026, 8026, 8025), (12016, 12016, 13001), (13001, 13033, 13002)],
+            "DEU": [(4049, 4049, 4048)],
+            "1SA": [(23029, 23029, 24001), (24001, 24022, 24002), (30031, 30031, 30030)],
+            "2SA": [(20026, 20026, 20025)],
+            "1KI": [(22044, 22053, 22045)],
+            "1CH": [(20008, 20008, 20007)],
+            "JOB": [(38039, 38041, 39001), (39001, 39030, 39004), (40001, 40005, 39034), (40006, 40024, 40001)],
+            "PSA": [(18002, 18050, 18001)],
+            "ECC": [(11009, 11010, 12001), (12001, 12014, 12003)],
+            "ISA": [(9001, 9001, 8023), (9002, 9021, 9001), (21017, 21017, 21016), (50011, 50011, 50010)],
+            "JER": [(16021, 16021, 16020), (20018, 20018, 20017)],
+            "EZE": [(16063, 16063, 16062), (20045, 20049, 21001), (21001, 21032, 21006)],
+            "HOS": [(11012, 11012, 12001), (12001, 12014, 12002)],
+            "JON": [(1017, 1017, 2001), (2001, 2010, 2002)],
+            "ACT": [(19041, 19041, 19040)],
+            "2CO": [(1024, 1024, 1023), (13014, 13014, 13013)],
+            "GAL": [(3029, 3029, 3030)],
+            "COL": [(4001, 4001, 3026), (4002, 4018, 4001)],
+            "REV": [(7017, 7017, 7016)],
+        ],
+    ]
+
+    /// Verses the Diodati splits off at the end of a chapter.
+    private static let split: [String: [Int: Int]] = [
+        "1SA": [20043: 20042], "JDG": [5032: 5031], "MAR": [9051: 9050], "3JO": [1015: 1014], "REV": [12018: 13001],
+    ]
+
+    /// Nil when the other Bible lacks the book.
+    static func verse(_ verse: Int, book: String, from: Version, to: Version) -> Int? {
+        guard to.books.contains(where: { $0.code == book }) else { return nil }
+        guard from != to else { return verse }
+        return away(home(verse, runs[from]?[book] ?? [], from == .diodati ? split[book] ?? [:] : [:]), runs[to]?[book] ?? [])
+    }
+
+    private static func away(_ verse: Int, _ runs: [Run]) -> Int {
+        runs.first { $0.first...$0.last ~= verse }.map { $0.to + verse - $0.first } ?? verse
+    }
+
+    private static func home(_ verse: Int, _ runs: [Run], _ split: [Int: Int]) -> Int {
+        if let whole = split[verse] { return whole }
+        if let run = runs.first(where: { $0.to...($0.to + $0.last - $0.first) ~= verse }) { return run.first + verse - run.to }
+        // The number belongs to a verse that moved: this one is the second half of the verse before.
+        return runs.contains { $0.first...$0.last ~= verse } ? home(verse - 1, runs, split) : verse
+    }
+}

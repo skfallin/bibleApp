@@ -7,13 +7,14 @@ struct PageID: Hashable {
     var page: Int
 }
 
-/// The open book: shows pages and lets a finger turn them.
+/// The open book: shows pages, lets a finger turn them and a pen write on them.
 final class BookView: MTKView {
     // Keep in step with Shaders.metal.
     private struct Uniforms {
         var page = SIMD2<Float>.zero
         var normal = SIMD2<Float>(1, 0)
         var tangent = SIMD2<Float>.zero
+        var origin = SIMD2<Float>.zero
         var originX: Float = 0
         var radius: Float = 0
         var maxRadius: Float = 1
@@ -25,6 +26,8 @@ final class BookView: MTKView {
     }
 
     private let reader: Reader
+    private let marks: Marks
+    private let pen: Pen
     private var version: Version
     private var textSize: Double
     private var books: [Book]
@@ -36,6 +39,10 @@ final class BookView: MTKView {
     private var preparing: Task<Void, Never>?
     private var opening: Task<Void, Never>?
     private var textures: [PageID: MTLTexture] = [:]
+    /// The visible pages in finer grain, while they are held close.
+    private var sharp: [PageID: MTLTexture] = [:]
+    /// The marks the textures show.
+    private var shown: [Mark] = []
     /// First visible page.
     private(set) var page = PageID(book: 0, page: 0)
     /// Survives repagination, unlike the page number.
@@ -48,7 +55,19 @@ final class BookView: MTKView {
     private var touchStart = CGPoint.zero
     private var samples: [(time: TimeInterval, point: CGPoint)] = []
 
-    init(reader: Reader) {
+    private(set) var zoom = Zoom()
+    /// Where the zoom is heading on its own, and how fast.
+    private var rest: (target: Zoom, time: Double)?
+    private var pinch: (a: UITouch, b: UITouch, distance: CGFloat, scale: CGFloat, point: CGPoint)?
+    private var pan: (touch: UITouch, from: Zoom)?
+    private var stroke: Stroke?
+    private let wet = CAShapeLayer()
+    private let tap = UIImpactFeedbackGenerator(style: .soft)
+    /// Fingers of the hand that writes: they do nothing until they lift.
+    private var resting: Set<UITouch> = []
+    private var lastPencil: TimeInterval = -1
+
+    init(reader: Reader, marks: Marks, pen: Pen) {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue(),
               let library = device.makeDefaultLibrary() else { fatalError("Metal is required") }
         let descriptor = MTLRenderPipelineDescriptor()
@@ -56,6 +75,9 @@ final class BookView: MTKView {
         descriptor.fragmentFunction = library.makeFunction(name: "bookFragment")
         descriptor.colorAttachments[0].pixelFormat = .bgra8Unorm
         self.reader = reader
+        self.marks = marks
+        self.pen = pen
+        shown = marks.all
         version = reader.version
         textSize = reader.size
         books = reader.version.books
@@ -68,6 +90,7 @@ final class BookView: MTKView {
         isPaused = true
         enableSetNeedsDisplay = true
         isMultipleTouchEnabled = true
+        layer.addSublayer(wet)
         isAccessibilityElement = true
         accessibilityTraits = [.staticText, .causesPageTurn]
         // iOS photographs the app on its way out and shows that picture on return: never leave a sheet in mid-air.
@@ -114,6 +137,7 @@ final class BookView: MTKView {
 
     /// Follows the reader after a choice made outside the book. Large books take a moment, so the old page stays until then.
     func follow() {
+        show(marks: visibleMarks)
         // Also when the choice went back to what the page shows.
         opening?.cancel()
         let jumped = reader.place != anchor
@@ -190,6 +214,9 @@ final class BookView: MTKView {
     private func show(_ target: PageID, keepingAnchor: Bool = false) {
         guard let layout = layout(target.book) else { return }
         page = PageID(book: target.book, page: target.page - target.page % step)
+        zoom = Zoom()
+        rest = nil
+        sharp = [:]
         if !keepingAnchor {
             let (verse, offset) = layout.verse(at: layout.firstCharacter(of: page.page))
             anchor = Place(book: books[page.book].code, verse: verse, offset: offset)
@@ -239,9 +266,14 @@ final class BookView: MTKView {
     /// Without a page, blank paper.
     private func texture(_ id: PageID?) -> MTLTexture? {
         let id = id ?? PageID(book: page.book, page: -1)
-        if let cached = textures[id] { return cached }
+        if let cached = sharp[id] ?? textures[id] { return cached }
+        let texture = render(id, scale: contentScaleFactor)
+        textures[id] = texture
+        return texture
+    }
+
+    private func render(_ id: PageID, scale: CGFloat) -> MTLTexture? {
         guard let layout = layout(id.book), let device else { return nil }
-        let scale = contentScaleFactor
         let w = Int((layout.metrics.size.width * scale).rounded()), h = Int((layout.metrics.size.height * scale).rounded())
         guard let context = CGContext(
             data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
@@ -252,13 +284,68 @@ final class BookView: MTKView {
         context.scaleBy(x: scale, y: -scale)
         UIGraphicsPushContext(context)
         layout.draw(page: id.page)
+        paintMarks(on: id, layout)
         UIGraphicsPopContext()
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
         guard let texture = device.makeTexture(descriptor: descriptor) else { return nil }
         texture.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: data, bytesPerRow: w * 4)
-        textures[id] = texture
         return texture
+    }
+
+    // MARK: Marks
+
+    /// What the eraser has touched is gone at once, though only lifting it makes it so.
+    private var visibleMarks: [Mark] {
+        guard let erased = stroke?.erased, !erased.isEmpty else { return marks.all }
+        return marks.all.filter { !erased.contains($0.id) }
+    }
+
+    private func paintMarks(on id: PageID, _ layout: BookLayout) {
+        let code = books[id.book].code, width = layout.metrics.size.width
+        let here = shown.filter { $0.book == code }
+        guard !here.isEmpty else { return }
+        let words = layout.words(on: id.page)
+        guard let first = words.first?.spot, let last = words.last?.spot else { return }
+        // Felt tip goes under the ink.
+        let own = here.filter { $0.version == version && $0.start <= last && first <= $0.end }
+        for mark in own where mark.shape == .highlight { MarkDrawing.paint(mark, words: words, width: width) }
+        for mark in own where mark.shape != .highlight { MarkDrawing.paint(mark, words: words, width: width) }
+        let others = here.filter { $0.version != version }
+        guard !others.isEmpty else { return }
+        let x = layout.metrics.isLeft(id.page) ? layout.metrics.outer - 12 : width - layout.metrics.outer + 12
+        var seen = -1
+        for word in words where word.spot.word == 0 && word.spot.verse != seen {
+            seen = word.spot.verse
+            if let mark = others.last(where: { falls($0, on: seen) }) { MarkDrawing.paintReminder(mark.ink, at: word, x: x) }
+        }
+    }
+
+    /// Whether a mark made in any version belongs to this verse of the open one.
+    private func falls(_ mark: Mark, on verse: Int) -> Bool {
+        if mark.version == version { return mark.start.verse...mark.end.verse ~= verse }
+        if Numbering.verse(mark.start.verse, book: mark.book, from: mark.version, to: version) == verse { return true }
+        guard let there = Numbering.verse(verse, book: mark.book, from: version, to: mark.version) else { return false }
+        return mark.start.verse...mark.end.verse ~= there
+    }
+
+    /// Redraws only the pages where something changed.
+    private func show(marks new: [Mark]) {
+        guard new != shown else { return }
+        let changed = new.filter { !shown.contains($0) } + shown.filter { !new.contains($0) }
+        shown = new
+        for id in Set(textures.keys).union(sharp.keys) where id.page >= 0 {
+            guard let layout = layouts[metrics!]?[id.book], id.page < layout.pageCount else { continue }
+            let first = layout.verse(at: layout.firstCharacter(of: id.page)).verse
+            let last = layout.verse(at: max(NSMaxRange(layout.range(of: id.page)) - 1, 0)).verse
+            let code = books[id.book].code
+            guard changed.contains(where: { mark in
+                mark.book == code && (mark.version != version || mark.start.verse <= last && first <= mark.end.verse)
+            }) else { continue }
+            textures[id] = nil
+            if sharp[id] != nil { sharp[id] = render(id, scale: contentScaleFactor * 2) }
+        }
+        setNeedsDisplay()
     }
 
     // MARK: Drawing
@@ -270,7 +357,8 @@ final class BookView: MTKView {
         var u = Uniforms()
         u.page = SIMD2(Float(m.size.width), Float(m.size.height))
         u.originX = m.spread ? Float(m.size.width) : 0
-        u.pixel = Float(1 / contentScaleFactor)
+        u.pixel = Float(1 / (contentScaleFactor * zoom.scale))
+        u.origin = SIMD2(Float(zoom.origin.x), Float(zoom.origin.y))
         u.crease = m.spread ? 1 : 0.35
         u.maxRadius = maxRadius
 
@@ -329,6 +417,8 @@ final class BookView: MTKView {
     /// Ends a turn at once, on the page it was heading for, and lets go of the finger.
     private func settle() {
         touch = nil
+        dropStroke()
+        if pinch != nil || pan != nil { letGo() }
         guard let turn else { return }
         finish(turn.isCommitted ? .turned : .returned)
     }
@@ -363,7 +453,117 @@ final class BookView: MTKView {
     @objc private func tick(_ link: CADisplayLink) {
         let dt = lastTick == 0 ? 0 : min(link.targetTimestamp - lastTick, 1.0 / 30)
         lastTick = link.targetTimestamp
-        if let outcome = turn?.step(Float(dt)) { finish(outcome) } else { draw() }
+        if turn != nil {
+            if let outcome = turn?.step(Float(dt)) { finish(outcome) } else { draw() }
+        } else if let rest {
+            zoom.approach(rest.target, by: 1 - exp(-dt / rest.time))
+            if zoom.isNear(rest.target) { arrive() } else { draw() }
+        } else {
+            stopLink()
+        }
+    }
+
+    // MARK: Zoom
+
+    private func beginPinch(_ a: UITouch, _ b: UITouch) {
+        stopZoom()
+        let p = a.location(in: self), q = b.location(in: self)
+        pinch = (a, b, max(hypot(p.x - q.x, p.y - q.y), 1), zoom.scale,
+                 zoom.book(CGPoint(x: (p.x + q.x) / 2, y: (p.y + q.y) / 2)))
+    }
+
+    private func stopZoom() {
+        guard rest != nil else { return }
+        rest = nil
+        stopLink()
+    }
+
+    /// The fingers have lifted: carries on with their speed and stops where the page can stay.
+    private func letGo(velocity: CGPoint = .zero) {
+        pinch = nil
+        pan = nil
+        var target = zoom
+        // Slowing down exponentially, this is how far that speed leads.
+        let time = velocity == .zero ? 0.09 : 0.28
+        target.origin.x -= velocity.x / zoom.scale * time
+        target.origin.y -= velocity.y / zoom.scale * time
+        rest = (target.rest(in: bounds.size), time)
+        startLink()
+    }
+
+    private func arrive() {
+        if let rest { zoom = rest.target }
+        stopZoom()
+        if zoom.scale < 1.2 {
+            sharp = [:]
+        } else {
+            // Twice as fine: beyond that the eye no longer sees the difference, the memory does.
+            for id in (0..<step).compactMap(neighbour) where sharp[id] == nil {
+                sharp[id] = render(id, scale: contentScaleFactor * 2)
+            }
+        }
+        setNeedsDisplay()
+    }
+
+    // MARK: Pen
+
+    private func beginStroke(_ touch: UITouch) {
+        guard let metrics else { return }
+        settle()
+        // Under the pen the page stands still.
+        stopZoom()
+        let p = zoom.book(touch.location(in: self))
+        let right = metrics.spread && p.x >= metrics.size.width
+        guard let id = neighbour(right ? 1 : 0), let layout = layout(id.book) else { return }
+        stroke = Stroke(touch: touch, page: id, left: right ? metrics.size.width : 0, width: metrics.size.width,
+                        words: layout.words(on: id.page), began: touch.timestamp)
+        tap.prepare()
+        draw([touch], ahead: [])
+    }
+
+    private func draw(_ touches: [UITouch], ahead: [UITouch]) {
+        guard var stroke else { return }
+        let code = books[stroke.page.book].code
+        for touch in touches {
+            let last = stroke.points.last
+            guard stroke.add(zoom.book(touch.preciseLocation(in: self))), pen.tool == .eraser, let p = stroke.points.last else { continue }
+            let from = last ?? p, steps = max(1, Int(hypot(p.x - from.x, p.y - from.y) / 6))
+            for i in 1...steps {
+                let t = CGFloat(i) / CGFloat(steps), q = CGPoint(x: from.x + (p.x - from.x) * t, y: from.y + (p.y - from.y) * t)
+                for mark in shown where mark.version == version && mark.book == code && !stroke.erased.contains(mark.id)
+                    && MarkDrawing.touches(mark, q, words: stroke.words, width: stroke.width, reach: Stroke.reach / zoom.scale) {
+                    stroke.erased.insert(mark.id)
+                }
+            }
+        }
+        self.stroke = stroke
+        show(marks: visibleMarks)
+        wet.draw(stroke, ahead: ahead.map { zoom.book($0.preciseLocation(in: self)) }, tool: pen.tool, ink: pen.ink, zoom: zoom)
+    }
+
+    private func finishStroke() {
+        guard let stroke else { return }
+        let left = visibleMarks
+        self.stroke = nil
+        wet.dry()
+        if pen.tool == .eraser {
+            marks.change(to: left)
+        } else if let mark = Recognition.mark(
+            stroke.points, tool: pen.tool, ink: pen.ink, words: stroke.words,
+            version: version, book: books[stroke.page.book].code) {
+            marks.change(to: Recognition.adding(mark, to: marks.all, words: stroke.words))
+            if mark.shape != .free { tap.impactOccurred() }
+        }
+        show(marks: marks.all)
+        // A page still coming to rest was stopped by the pen.
+        if zoom != zoom.rest(in: bounds.size) { letGo() }
+    }
+
+    private func dropStroke() {
+        guard stroke != nil else { return }
+        stroke = nil
+        wet.dry()
+        show(marks: marks.all)
     }
 
     /// A turn without a finger: VoiceOver, or reduced motion.
@@ -388,13 +588,42 @@ final class BookView: MTKView {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         // Hands closing the device keep touching the screen after the app has been told to leave.
         if let state = window?.windowScene?.activationState, state != .foregroundActive { return }
-        let down = event?.allTouches?.filter { $0.phase != .ended && $0.phase != .cancelled } ?? touches
+        let present = event?.allTouches?.filter { $0.phase != .ended && $0.phase != .cancelled } ?? touches
+        resting.formIntersection(present)
+        if let pencil = touches.first(where: { $0.type == .pencil }) {
+            // The hand often lands before the tip.
+            resting.formUnion(present.filter { $0 != pencil })
+            pen.pencilTouched()
+            beginStroke(pencil)
+            return
+        }
+        if let stroke, stroke.isPencil || stroke.points.count > 8 && touches.first!.timestamp - stroke.began > 0.25 {
+            resting.formUnion(touches)
+            return
+        }
+        if touches.contains(where: { $0.timestamp - lastPencil < 0.3 }) && lastPencil >= 0 {
+            resting.formUnion(touches)
+            return
+        }
+        let down = present.subtracting(resting)
         guard down.count == 1, let first = touches.first else {
             // Two fingers are a pinch, not a swipe: let go of the sheet until all of them have lifted.
             if touch != nil { turn?.release(velocity: .zero) }
             touch = nil
+            pan = nil
+            dropStroke()
+            if turn == nil, pinch == nil, down.count == 2 { let two = Array(down); beginPinch(two[0], two[1]) }
             return
         }
+        if pen.isOn, !pen.pencilOnly { return beginStroke(first) }
+        if zoom.isClose {
+            stopZoom()
+            pan = (first, zoom)
+            touchStart = first.location(in: self)
+            samples = [(first.timestamp, touchStart)]
+            return
+        }
+        if rest != nil { arrive() }
         touch = first
         touchStart = first.location(in: self)
         samples = [(first.timestamp, touchStart)]
@@ -403,10 +632,27 @@ final class BookView: MTKView {
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if let stroke {
+            guard touches.contains(stroke.touch) else { return }
+            return draw(event?.coalescedTouches(for: stroke.touch) ?? [stroke.touch], ahead: event?.predictedTouches(for: stroke.touch) ?? [])
+        }
+        if let pinch {
+            guard touches.contains(pinch.a) || touches.contains(pinch.b) else { return }
+            let p = pinch.a.location(in: self), q = pinch.b.location(in: self)
+            zoom.hold(pinch.point, under: CGPoint(x: (p.x + q.x) / 2, y: (p.y + q.y) / 2),
+                      scale: pinch.scale * hypot(p.x - q.x, p.y - q.y) / pinch.distance, in: bounds.size)
+            return setNeedsDisplay()
+        }
+        if let pan {
+            guard touches.contains(pan.touch) else { return }
+            let point = pan.touch.location(in: self)
+            sample(pan.touch, point)
+            zoom.hold(pan.from.book(touchStart), under: point, scale: pan.from.scale, in: bounds.size)
+            return setNeedsDisplay()
+        }
         guard let touch, touches.contains(touch) else { return }
         let point = touch.location(in: self)
-        samples.append((touch.timestamp, point))
-        samples.removeAll { touch.timestamp - $0.time > 0.08 }
+        sample(touch, point)
         if turn != nil {
             turn?.drag(to: book(point))
             // Pushed all the way down, the sheet lets go, so the same swipe can lift the next one.
@@ -422,23 +668,49 @@ final class BookView: MTKView {
         begin(dx < 0 ? .forward : .backward, at: point)
     }
 
+    private func sample(_ touch: UITouch, _ point: CGPoint) {
+        samples.append((touch.timestamp, point))
+        samples.removeAll { touch.timestamp - $0.time > 0.08 }
+    }
+
+    private func velocity(_ touch: UITouch, _ point: CGPoint) -> CGPoint {
+        guard let first = samples.first, touch.timestamp - first.time > 0.004 else { return .zero }
+        let dt = touch.timestamp - first.time
+        return CGPoint(x: (point.x - first.point.x) / dt, y: (point.y - first.point.y) / dt)
+    }
+
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { end(touches, cancelled: false) }
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { end(touches, cancelled: true) }
 
     private func end(_ touches: Set<UITouch>, cancelled: Bool) {
+        resting.subtract(touches)
+        if let stroke, touches.contains(stroke.touch) {
+            if stroke.isPencil { lastPencil = stroke.touch.timestamp }
+            if cancelled { dropStroke() } else { finishStroke() }
+            return
+        }
+        if let pinch, touches.contains(pinch.a) || touches.contains(pinch.b) { return letGo() }
+        if let pan, touches.contains(pan.touch) { return endPan(pan.touch, from: pan.from, cancelled: cancelled) }
         guard let touch, touches.contains(touch) else { return }
         self.touch = nil
         let point = touch.location(in: self)
         if turn != nil {
-            var velocity = SIMD2<Float>.zero
-            if !cancelled, let first = samples.first, touch.timestamp - first.time > 0.004 {
-                let dt = touch.timestamp - first.time
-                velocity = SIMD2(Float((point.x - first.point.x) / dt), Float((point.y - first.point.y) / dt))
-            }
-            turn?.release(velocity: velocity)
+            let speed = cancelled ? .zero : velocity(touch, point)
+            turn?.release(velocity: SIMD2(Float(speed.x), Float(speed.y)))
         } else if !cancelled, UIAccessibility.isReduceMotionEnabled, abs(point.x - touchStart.x) > 40 {
             _ = jump(point.x < touchStart.x ? .forward : .backward)
         }
+    }
+
+    /// Dragged on from the edge of a page held close, the next one comes.
+    private func endPan(_ touch: UITouch, from: Zoom, cancelled: Bool) {
+        let point = touch.location(in: self), dx = point.x - touchStart.x
+        let atStart = from.origin.x < 1, atEnd = from.origin.x > bounds.width - bounds.width / from.scale - 1
+        if !cancelled, abs(dx) > 60, abs(dx) > abs(point.y - touchStart.y), dx < 0 ? atEnd : atStart {
+            pan = nil
+            if jump(dx < 0 ? .forward : .backward) { return }
+        }
+        letGo(velocity: cancelled ? .zero : velocity(touch, point))
     }
 
     #if DEBUG

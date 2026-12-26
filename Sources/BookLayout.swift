@@ -18,6 +18,16 @@ nonisolated struct PageMetrics: Hashable {
     func isLeft(_ page: Int) -> Bool { spread && page.isMultiple(of: 2) }
 }
 
+/// A word on a page, or the piece of it that fits on a line.
+nonisolated struct Word: Equatable, Sendable {
+    var spot: Spot
+    /// From the ascenders to the descenders, in page coordinates.
+    var rect: CGRect
+    var baseline: CGFloat
+    /// Of the font.
+    var size: CGFloat
+}
+
 /// TextKit alone would leave "45-" or "E-" at the end of a line.
 nonisolated private final class Hyphenation: NSObject, NSLayoutManagerDelegate {
     func layoutManager(_ manager: NSLayoutManager, shouldBreakLineByHyphenatingBeforeCharacterAt i: Int) -> Bool {
@@ -77,6 +87,51 @@ nonisolated final class BookLayout: @unchecked Sendable {
             stop.pointee = true
         }
         return found
+    }
+
+    /// The words of a page in reading order. A word broken at the end of a line comes in two pieces with the same spot.
+    func words(on page: Int) -> [Word] {
+        guard ranges.indices.contains(page) else { return [] }
+        let x = metrics.isLeft(page) ? metrics.outer : metrics.inner
+        let string = storage.string as NSString
+        var out: [Word] = []
+        var i = ranges[page].location
+        while i < NSMaxRange(ranges[page]) {
+            var whole = NSRange()
+            let verse = storage.attribute(
+                .verse, at: i, longestEffectiveRange: &whole, in: NSRange(location: 0, length: storage.length)) as? Int
+            i = NSMaxRange(whole)
+            guard let verse else { continue }
+            var index = 0
+            var start = whole.location
+            for end in whole.location...NSMaxRange(whole) {
+                let space = end == NSMaxRange(whole)
+                    || Character(UnicodeScalar(string.character(at: end)) ?? "a").isWhitespace
+                guard space else { continue }
+                defer { start = end + 1 }
+                guard end > start else { continue }
+                // The number of the verse or of the chapter.
+                if start == whole.location, storage.attribute(.foregroundColor, at: start, effectiveRange: nil) as? UIColor == BookText.accent { continue }
+                defer { index += 1 }
+                let range = NSIntersectionRange(NSRange(location: start, length: end - start), ranges[page])
+                guard range.length > 0 else { continue }
+                let size = (storage.attribute(.font, at: start, effectiveRange: nil) as? UIFont)?.pointSize ?? 18
+                var glyphs = manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+                while glyphs.length > 0 {
+                    var line = NSRange()
+                    let fragment = manager.lineFragmentRect(forGlyphAt: glyphs.location, effectiveRange: &line)
+                    let piece = NSIntersectionRange(glyphs, line)
+                    let box = manager.boundingRect(forGlyphRange: piece, in: manager.textContainers[page])
+                    let baseline = metrics.top + fragment.minY + manager.location(forGlyphAt: piece.location).y
+                    out.append(Word(
+                        spot: Spot(verse: verse, word: index),
+                        rect: CGRect(x: x + box.minX, y: baseline - size * 0.74, width: box.width, height: size),
+                        baseline: baseline, size: size))
+                    glyphs = NSRange(location: NSMaxRange(piece), length: NSMaxRange(glyphs) - NSMaxRange(piece))
+                }
+            }
+        }
+        return out
     }
 
     func text(of page: Int) -> String {

@@ -77,7 +77,7 @@ struct PlaceTests {
 
 struct WholeBibleTests {
     private func book(_ reader: Reader, _ frame: CGRect = open) -> BookView {
-        let view = BookView(reader: reader)
+        let view = BookView(reader: reader, marks: scratchMarks(), pen: Pen(defaults: scratch()))
         view.frame = frame
         view.layoutIfNeeded()
         return view

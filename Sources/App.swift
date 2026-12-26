@@ -3,10 +3,12 @@ import SwiftUI
 @main
 struct BibbiaApp: App {
     @State private var reader = Reader()
+    @State private var marks = Marks()
+    @State private var pen = Pen()
 
     var body: some Scene {
         WindowGroup {
-            ReadingView(reader: reader)
+            ReadingView(reader: reader, marks: marks, pen: pen)
                 .preferredColorScheme(.light)
         }
     }
@@ -17,6 +19,8 @@ private struct ReadingView: View {
     private enum Panel { case text, index }
 
     let reader: Reader
+    let marks: Marks
+    let pen: Pen
     @State private var panel: Panel?
     /// Where the clock's column ends. It grows when a timer or another activity joins the clock.
     @State private var clockBottom: CGFloat = 0
@@ -32,16 +36,21 @@ private struct ReadingView: View {
             // The open book has room for the buttons under the clock; elsewhere they take the bottom corner.
             let top = column && BookView.isSpread(size)
             ZStack(alignment: top ? .topTrailing : .bottomTrailing) {
-                Pages(reader: reader, covered: panel != nil)
+                Pages(reader: reader, marks: marks, pen: pen, covered: panel != nil)
                 Color(BookText.ink).opacity(panel == nil ? 0 : 0.12)
                     .onTapGesture { show(nil) }
                     .allowsHitTesting(panel != nil)
                     .accessibilityHidden(true)
                 card(in: size, column: column, top: top, bottom: safe.bottom)
-                buttons(column: column)
-                    .padding(.top, top ? max(clockBottom, 24) : 0)
-                    .padding(.trailing, column ? 26 : 20)
-                    .padding(.bottom, max(safe.bottom, column ? 24 : 12))
+                // With no column for them, the bar takes the place of the buttons.
+                if column || !pen.isOn {
+                    buttons(column: column)
+                        .padding(.top, top ? max(clockBottom, 24) : 0)
+                        .padding(.trailing, column ? 26 : 20)
+                        .padding(.bottom, max(safe.bottom, column ? 24 : 12))
+                        .transition(.opacity)
+                }
+                if pen.isOn { penBar(in: size, column: column, bottom: safe.bottom) }
             }
             .frame(width: size.width, height: size.height)
             .ignoresSafeArea()
@@ -52,12 +61,36 @@ private struct ReadingView: View {
             }
         }
         .background(Color(BookLayout.paper))
+        // What was drawn last time is no longer a slip to take back.
+        .onChange(of: pen.isOn) { marks.forgetPast() }
+        .animation(motion, value: pen.isOn)
+    }
+
+    private var motion: Animation { reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.3, bounce: 0) }
+
+    private func penBar(in size: CGSize, column: Bool, bottom: CGFloat) -> some View {
+        // Under the right page when there are two: the hinge is no place for a button.
+        let width = BookView.isSpread(size) ? size.width / 2 - 92 : size.width - (column ? 90 : 24)
+        return PenBar(pen: pen, marks: marks, closes: !column)
+            .frame(maxWidth: min(width, 480))
+            .padding(.trailing, column ? 78 : 12)
+            .padding(.bottom, max(bottom, 12) - (column ? 6 : 0))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            .transition(growing(from: .bottomTrailing))
     }
 
     private func buttons(column: Bool) -> some View {
         let layout = column ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
         return layout {
             button(.text, "Testo e versione") { Text("Aa").font(.system(size: 17, weight: .semibold)) }
+            Button {
+                show(nil)
+                pen.isOn.toggle()
+            } label: { Image(systemName: "pencil.tip").font(.system(size: 17, weight: .semibold)) }
+                .buttonStyle(RoundButton(selected: pen.isOn))
+                .accessibilityLabel("Penna")
+                .accessibilityAddTraits(pen.isOn ? .isSelected : [])
+                .accessibilityShowsLargeContentViewer { Image(systemName: "pencil.tip"); Text("Penna") }
             button(.index, "Indice") { Image(systemName: "list.bullet").font(.system(size: 17, weight: .semibold)) }
         }
     }
@@ -101,7 +134,7 @@ private struct ReadingView: View {
     }
 
     private func show(_ target: Panel?) {
-        withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.3, bounce: 0)) { panel = target }
+        withAnimation(motion) { panel = target }
     }
 }
 
@@ -112,13 +145,15 @@ nonisolated func clockEnd(_ covered: [CGRect], in size: CGSize) -> CGFloat {
 
 private struct Pages: UIViewRepresentable {
     let reader: Reader
+    let marks: Marks
+    let pen: Pen
     let covered: Bool
 
-    func makeUIView(context: Context) -> BookView { BookView(reader: reader) }
+    func makeUIView(context: Context) -> BookView { BookView(reader: reader, marks: marks, pen: pen) }
 
     func updateUIView(_ view: BookView, context: Context) {
         // Reading them here is what makes SwiftUI call back when they change.
-        _ = (reader.version, reader.size, reader.place)
+        _ = (reader.version, reader.size, reader.place, marks.all)
         // Under a card VoiceOver keeps to the card and the buttons, which also close it.
         view.isAccessibilityElement = !covered
         view.follow()
@@ -126,7 +161,7 @@ private struct Pages: UIViewRepresentable {
 }
 
 /// Paper, a little lighter than the page it lies on.
-private let card = Color(red: 0.984, green: 0.962, blue: 0.922)
+let card = Color(red: 0.984, green: 0.962, blue: 0.922)
 
 private struct RoundButton: ButtonStyle {
     let selected: Bool

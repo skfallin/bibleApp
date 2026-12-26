@@ -1,0 +1,79 @@
+import CoreGraphics
+import Foundation
+import Observation
+
+/// A word of the Bible, whatever the font or the page. Verse is chapter * 1000 + verse.
+nonisolated struct Spot: Codable, Hashable, Comparable, Sendable {
+    var verse: Int
+    var word: Int
+
+    static func < (a: Spot, b: Spot) -> Bool { (a.verse, a.word) < (b.verse, b.word) }
+}
+
+nonisolated enum Ink: String, Codable, CaseIterable, Sendable {
+    case black, red, blue, green, yellow
+}
+
+/// Something drawn on the words of one version.
+nonisolated struct Mark: Codable, Identifiable, Equatable, Sendable {
+    enum Shape: String, Codable, Sendable { case underline, circle, highlight, free }
+
+    var id = UUID()
+    var version: Version
+    var book: String
+    var start: Spot
+    var end: Spot
+    var shape: Shape
+    var ink: Ink
+    /// Free drawings only: strokes measured in font sizes from the start of the first word's baseline.
+    var strokes: [[CGPoint]] = []
+    var date = Date()
+}
+
+/// Every mark, kept on the device.
+@Observable final class Marks {
+    private(set) var all: [Mark] = []
+    /// What the marks were before each change, latest last.
+    private var past: [[Mark]] = []
+    @ObservationIgnored private let file: URL
+
+    var canUndo: Bool { !past.isEmpty }
+
+    init(file: URL = .applicationSupportDirectory.appending(path: "Marks.json")) {
+        self.file = file
+        guard let data = try? Data(contentsOf: file) else { return }
+        do {
+            all = try JSONDecoder().decode([Mark].self, from: data)
+        } catch {
+            // Never write over marks this build cannot read.
+            let name = "Marks-\(Int(Date().timeIntervalSince1970)).json"
+            try? FileManager.default.moveItem(at: file, to: file.deletingLastPathComponent().appending(path: name))
+        }
+    }
+
+    func change(to marks: [Mark]) {
+        guard marks != all else { return }
+        past.append(all)
+        all = marks
+        save()
+    }
+
+    func undo() {
+        guard let last = past.popLast() else { return }
+        all = last
+        save()
+    }
+
+    /// The pen has been put down: what is written stays.
+    func forgetPast() { past = [] }
+
+    private func save() {
+        do {
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try JSONEncoder().encode(all).write(to: file, options: .atomic)
+        } catch {
+            // shortcut: a full disk only logs, tell the reader once there is a place for messages
+            NSLog("Marks not saved: \(error)")
+        }
+    }
+}

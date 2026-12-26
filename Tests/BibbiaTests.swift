@@ -12,6 +12,9 @@ func reader(_ book: String = "JOH", _ verse: Int = 1001) -> Reader {
     return reader
 }
 
+func scratch() -> UserDefaults { UserDefaults(suiteName: UUID().uuidString)! }
+func scratchMarks() -> Marks { Marks(file: .temporaryDirectory.appending(path: "\(UUID().uuidString)/Marks.json")) }
+
 struct BookTextTests {
     @Test func pagesCoverTheWholeBookOnce() {
         let text = BookText.load(john, .riveduta)
@@ -199,16 +202,19 @@ struct PageTurnTests {
     }
 }
 
-private final class Finger: UITouch {
+final class Finger: UITouch {
     var point: CGPoint, stage = UITouch.Phase.began, time: TimeInterval = 0
     init(_ x: CGFloat, _ y: CGFloat) { point = CGPoint(x: x, y: y) }
     override func location(in view: UIView?) -> CGPoint { point }
     override var phase: UITouch.Phase { stage }
     override var timestamp: TimeInterval { time }
+    override func preciseLocation(in view: UIView?) -> CGPoint { point }
+    var isPencil = false
+    override var type: UITouch.TouchType { isPencil ? .pencil : .direct }
     func move(_ x: CGFloat, _ y: CGFloat) { point = CGPoint(x: x, y: y); stage = .moved; time += 0.02 }
 }
 
-private final class Hand: UIEvent {
+final class Hand: UIEvent {
     let fingers: Set<UITouch>
     init(_ fingers: Set<UITouch>) { self.fingers = fingers }
     override var allTouches: Set<UITouch>? { fingers }
@@ -216,7 +222,7 @@ private final class Hand: UIEvent {
 
 struct BookViewTests {
     private func book() -> BookView {
-        let view = BookView(reader: reader())
+        let view = BookView(reader: reader(), marks: scratchMarks(), pen: Pen(defaults: scratch()))
         view.frame = CGRect(x: 0, y: 0, width: 951, height: 669)
         view.layoutIfNeeded()
         return view
@@ -293,7 +299,7 @@ struct BookViewTests {
     @Test func leavingTheAppPutsTheSheetDown() {
         UserDefaults.standard.set("forward,900,560,600,480", forKey: "pose")
         defer { UserDefaults.standard.removeObject(forKey: "pose") }
-        let view = BookView(reader: reader())
+        let view = BookView(reader: reader(), marks: scratchMarks(), pen: Pen(defaults: scratch()))
         view.frame = CGRect(x: 0, y: 0, width: 951, height: 669)
         view.layoutIfNeeded()
         #expect(view.turn != nil)
