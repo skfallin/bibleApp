@@ -56,8 +56,32 @@ struct CloudTests {
         cloud = Phone(folder).cloud
         cloud.heard(.couldNotDetermine)
         #expect(cloud.backup == .off)
+        // Terms to accept, or a password to type again.
+        cloud.heard(.temporarilyUnavailable)
+        #expect(cloud.backup == .off)
+        // Signed in again, nobody knows yet as whom: not even the next time the app opens.
         cloud.heard(.available)
+        #expect(cloud.backup == .waiting)
+        cloud = Phone(folder).cloud
+        cloud.heard(.available)
+        #expect(cloud.backup == .waiting)
+        cloud.confirmed("b")
+        #expect(cloud.backup == .waiting)
+        cloud.confirmed("a")
         #expect(cloud.backup == .saved)
+        cloud.heard(.temporarilyUnavailable)
+        cloud.heard(.available, user: "a")
+        #expect(cloud.backup == .saved)
+        // Changed while the app was closed: it never saw anyone sign out.
+        cloud.heard(.available, user: "b")
+        #expect(cloud.backup == .waiting)
+    }
+
+    @Test func aFileWrittenBeforeTheAccountWasFollowedStillLoads() throws {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data(#"{"account":"a","isPaused":false,"marks":[],"tags":{}}"#.utf8).write(to: folder.appending(path: "Cloud.json"))
+        #expect(Phone(folder).cloud.backup == .saved)
     }
 
     @Test func aNewIPhoneFindsEverything() {

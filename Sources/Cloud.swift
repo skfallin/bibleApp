@@ -17,6 +17,8 @@ import UIKit
         /// The iPhone has no iCloud account, or keeps it from this app. Kept: the engine says it only once.
         /// Optional, for the files written before it was there.
         var isSignedOut: Bool?
+        /// Someone signed in: until iCloud says who, and that the copy is still there, it may not be. Optional, as above.
+        var isUnconfirmed: Bool?
         var marks: [Mark.ID: Mark] = [:]
         var profile: Person?
         /// CloudKit's own fields of each record, to tell whether someone else has written it since.
@@ -44,7 +46,7 @@ import UIKit
         if memory.isSignedOut == true { return .off }
         if memory.isPaused { return .paused }
         // Before the first answer there is no account to have saved anything in.
-        if memory.account != nil, pending.isEmpty { return .saved }
+        if memory.account != nil, memory.isUnconfirmed != true, pending.isEmpty { return .saved }
         return isFull ? .full : .waiting
     }
 
@@ -87,18 +89,52 @@ import UIKit
 
     /// Someone is looking at how the copy is doing: what is left goes now.
     func check() async {
-        if let status = try? await container.accountStatus() { heard(status) }
+        if let status = try? await container.accountStatus() {
+            heard(status, user: status == .available ? try? await container.userRecordID().recordName : nil)
+        }
         guard memory.isSignedOut != true, let engine else { return }
         // With nothing to send, only this finds out that the copy was deleted elsewhere.
         try? await engine.fetchChanges()
         push()
         try? await engine.sendChanges()
+        await confirm(engine)
     }
 
-    /// An account iCloud cannot tell about is as it was.
-    func heard(_ status: CKAccountStatus) {
-        guard status != .couldNotDetermine else { return }
-        memory.isSignedOut = status == .noAccount || status == .restricted
+    /// An account iCloud cannot tell about, or not until the reader signs in again, is as it was.
+    func heard(_ status: CKAccountStatus, user: String? = nil) {
+        switch status {
+        case .available:
+            // It may be someone else's, or the copy may have been deleted in the meantime.
+            if memory.isSignedOut == true || user != nil && user != memory.account { memory.isUnconfirmed = true }
+            memory.isSignedOut = false
+        case .noAccount, .restricted: memory.isSignedOut = true
+        case .couldNotDetermine, .temporarilyUnavailable: return
+        @unknown default: return
+        }
+        save()
+    }
+
+    /// Asks iCloud who signed in and whether the copy is still there. Without an answer it stays to be confirmed.
+    private func confirm(_ engine: CKSyncEngine) async {
+        guard memory.isUnconfirmed == true, let user = try? await container.userRecordID().recordName else { return }
+        var failure: CKError.Code?
+        do { _ = try await container.privateCloudDatabase.recordZone(for: Self.zone) } catch {
+            failure = (error as? CKError)?.code ?? .internalError
+        }
+        // The account may have changed again while iCloud was answering.
+        guard user == memory.account else { return }
+        switch failure {
+        case nil: break
+        case .zoneNotFound: rebuild(engine)
+        case .userDeletedZone: pause(engine)
+        default: return
+        }
+        confirmed(user)
+    }
+
+    func confirmed(_ user: String) {
+        guard user == memory.account else { return }
+        memory.isUnconfirmed = false
         save()
     }
 
@@ -280,12 +316,20 @@ extension Cloud: CKSyncEngineDelegate {
     }
 
     private func meet(_ user: CKRecord.ID, _ engine: CKSyncEngine) {
+        let isBack = memory.account == user.recordName && !memory.isPaused
         // Another account knows nothing of what the one before had.
         if memory.account != user.recordName { memory.forget() }
         memory.account = user.recordName
         heard(.available)
+        memory.isUnconfirmed = isBack
         memory.isPaused = false
-        makeZone(engine)
+        if isBack {
+            // Not a new zone: an empty one would hide that the copy was deleted.
+            engine.state.add(pendingRecordZoneChanges: pending)
+            Task { await confirm(engine) }
+        } else {
+            makeZone(engine)
+        }
         save()
     }
 
