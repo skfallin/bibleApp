@@ -127,4 +127,15 @@ struct WholeBibleTests {
         reader.place = Place(book: "PSA", verse: 23001)
         try await follow(view) { view.accessibilityLabel?.contains("L’Eterno è il mio pastore") == true }
     }
+
+    @Test func aChoiceTakenBackAtOnceChangesNothing() async throws {
+        let reader = reader("JOH", 11035), view = book(reader)
+        let before = view.page, size = reader.size
+        reader.size = 26
+        view.follow()
+        reader.size = size
+        view.follow()
+        try await Task.sleep(for: .seconds(1))
+        #expect(view.page == before)
+    }
 }

@@ -30,7 +30,7 @@ private struct ReadingView: View {
             // Only the open book has a fixed clock height to sit under; elsewhere the bottom corner is always free.
             let top = column && BookView.isSpread(size)
             ZStack(alignment: top ? .topTrailing : .bottomTrailing) {
-                Pages(reader: reader)
+                Pages(reader: reader, covered: panel != nil)
                 Color(BookText.ink).opacity(panel == nil ? 0 : 0.12)
                     .onTapGesture { show(nil) }
                     .allowsHitTesting(panel != nil)
@@ -59,6 +59,8 @@ private struct ReadingView: View {
         Button { show(panel == target ? nil : target) } label: { icon() }
             .buttonStyle(RoundButton(selected: panel == target))
             .accessibilityLabel(name)
+            .accessibilityAddTraits(panel == target ? .isSelected : [])
+            .accessibilityShowsLargeContentViewer { icon(); Text(name) }
     }
 
     @ViewBuilder private func card(in size: CGSize, column: Bool, top: Bool, bottom: CGFloat) -> some View {
@@ -82,7 +84,7 @@ private struct ReadingView: View {
             }
         }
         .accessibilityAction(.escape) { show(nil) }
-        .padding(.top, column ? 24 : 64)
+        .padding(.top, column ? 24 : 84)
         .padding(.bottom, column ? 24 : max(bottom, 12) + 56)
         .padding(.trailing, column ? 78 : 12)
     }
@@ -98,12 +100,15 @@ private struct ReadingView: View {
 
 private struct Pages: UIViewRepresentable {
     let reader: Reader
+    let covered: Bool
 
     func makeUIView(context: Context) -> BookView { BookView(reader: reader) }
 
     func updateUIView(_ view: BookView, context: Context) {
         // Reading them here is what makes SwiftUI call back when they change.
         _ = (reader.version, reader.size, reader.place)
+        // Under a card VoiceOver keeps to the card and the buttons, which also close it.
+        view.isAccessibilityElement = !covered
         view.follow()
     }
 }
@@ -135,6 +140,5 @@ private struct Card: ViewModifier {
             .overlay { RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(Color(BookText.ink).opacity(0.12)) }
             .shadow(color: Color(BookText.ink).opacity(0.22), radius: 22, y: 8)
             .accessibilityElement(children: .contain)
-            .accessibilityAddTraits(.isModal)
     }
 }

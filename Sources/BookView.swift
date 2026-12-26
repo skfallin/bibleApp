@@ -114,6 +114,8 @@ final class BookView: MTKView {
 
     /// Follows the reader after a choice made outside the book. Large books take a moment, so the old page stays until then.
     func follow() {
+        // Also when the choice went back to what the page shows.
+        opening?.cancel()
         let jumped = reader.place != anchor
         guard let metrics, jumped || reader.version != version || reader.size != textSize else { return }
         let (version, size, place) = (reader.version, reader.size, reader.place)
@@ -121,7 +123,6 @@ final class BookView: MTKView {
         let books = version.books
         let index = books.firstIndex { $0.code == place.book } ?? 0
         let ready = restyled ? nil : layouts[metrics]?[index]
-        opening?.cancel()
         opening = Task {
             let layout = if let ready { ready } else { await Self.paginate(books[index], version, size, metrics) }
             guard !Task.isCancelled else { return }

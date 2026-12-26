@@ -25,24 +25,40 @@ struct IndexPanel: View {
             .padding(16)
             ScrollViewReader { scroll in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(part.books, id: \.self) { book in row(book).id(book) }
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(part.books, id: \.self) { book in row(book, scroll) }
                     }
                     .padding(.horizontal, 20)
                     .padding(.bottom, 16)
                 }
-                .onAppear { scroll.scrollTo(opened ?? part.books.first { $0.code == reader.place.book }, anchor: .top) }
+                .onAppear { showPlace(scroll) }
                 // Another part starts from its first book.
                 .id(part)
             }
         }
     }
 
-    @ViewBuilder private func row(_ book: Book) -> some View {
+    private static let chapters = "chapters"
+    private var currentChapter: Int { max(1, reader.place.verse / 1000) }
+
+    private func showPlace(_ scroll: ScrollViewProxy) {
+        guard let book = part.books.first(where: { $0.code == reader.place.book }) else { return }
+        scroll.scrollTo(book, anchor: .top)
+        // Deep in a long book the chapter would be below the card. The same share of grid and card meet, so it lands in view.
+        if opened == book, currentChapter > 30 {
+            Task { scroll.scrollTo(Self.chapters, anchor: UnitPoint(x: 0, y: Double(currentChapter) / Double(book.chapters))) }
+        }
+    }
+
+    @ViewBuilder private func row(_ book: Book, _ scroll: ScrollViewProxy) -> some View {
         let current = book.code == reader.place.book
         Button {
             if book.chapters == 1 { return open(book, 1) }
-            withAnimation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0)) { opened = opened == book ? nil : book }
+            withAnimation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0)) {
+                opened = opened == book ? nil : book
+                // A long list closing above would carry this one out of sight.
+                if opened == book { scroll.scrollTo(book, anchor: .top) }
+            }
         } label: {
             HStack {
                 Text(book.name)
@@ -52,7 +68,7 @@ struct IndexPanel: View {
                 if book.chapters > 1 {
                     Image(systemName: "chevron.down")
                         .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Color(BookText.ink).opacity(0.45))
+                        .foregroundStyle(Color(BookText.ink).opacity(0.55))
                         .rotationEffect(.degrees(opened == book ? 180 : 0))
                 }
             }
@@ -66,13 +82,14 @@ struct IndexPanel: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 48), spacing: 4)], spacing: 4) {
                 ForEach(1...book.chapters, id: \.self) { chapter(book, $0) }
             }
+            .id(Self.chapters)
             .padding(.bottom, 12)
             .transition(.opacity)
         }
     }
 
     private func chapter(_ book: Book, _ number: Int) -> some View {
-        let current = book.code == reader.place.book && number == max(1, reader.place.verse / 1000)
+        let current = book.code == reader.place.book && number == currentChapter
         return Button { open(book, number) } label: {
             Text("\(number)")
                 .font(.custom("IowanOldStyle-Roman", size: 17, relativeTo: .body))
