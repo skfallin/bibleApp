@@ -77,6 +77,9 @@ nonisolated struct PageTurn {
     /// Nearly landed: a new swipe should start the next sheet instead of catching this one.
     var isLanding: Bool { isCommitted && abs(finger.x - targetX) < width * 0.35 }
 
+    /// Set once the sheet lies flat on either page.
+    var landed: Outcome? { finger.x == commitX ? .turned : finger.x == startX ? .returned : nil }
+
     /// Critically damped spring, exact for any frame duration.
     mutating func step(_ dt: Float) -> Outcome? {
         guard !isDragging else { return nil }
@@ -87,7 +90,9 @@ nonisolated struct PageTurn {
         let decay = exp(-omega * dt)
         finger = target + (offset + k * dt) * decay
         velocity = (velocity - k * omega * dt) * decay
-        guard simd_length(finger - target) < 0.6, simd_length(velocity) < 30 else { return nil }
+        // A fast flick overshoots, but paper stops at the page it falls on.
+        let past = abs(finger.x) >= width && (finger.x > 0) == (targetX > 0)
+        guard past || (simd_length(finger - target) < 0.6 && simd_length(velocity) < 30) else { return nil }
         finger = target
         return targetX == commitX ? .turned : .returned
     }

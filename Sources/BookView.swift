@@ -290,6 +290,12 @@ final class BookView: MTKView {
         samples.removeAll { touch.timestamp - $0.time > 0.08 }
         if turn != nil {
             turn?.drag(to: book(point))
+            // Pushed all the way down, the sheet lets go, so the same swipe can lift the next one.
+            if let outcome = turn?.landed {
+                finish(outcome)
+                touchStart = point
+                samples = [(touch.timestamp, point)]
+            }
             return
         }
         let dx = point.x - touchStart.x

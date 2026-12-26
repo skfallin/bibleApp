@@ -16,7 +16,8 @@ nonisolated struct Fold: Equatable {
         // Without this a sheet settling at an angle ends as a wide flat triangle that pops away.
         let lift = edge.x - finger.x
         if lift > 0.001 {
-            let steepest = lift / (0.3 * edge.x)
+            let raised = lift / (0.3 * edge.x)
+            let steepest = raised * min(raised, 1)
             p.y = edge.y + lift * steepest * tanh((finger.y - edge.y) / lift / steepest)
         } else {
             p.y = edge.y

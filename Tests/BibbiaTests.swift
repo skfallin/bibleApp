@@ -75,6 +75,21 @@ struct FoldTests {
         #expect(abs(fold.normal.y) < 0.1)
     }
 
+    /// About to land, a tilted sheet used to show as a wide flat triangle for a frame.
+    @Test func aSheetAboutToLandIsNoWiderThanItsCurl() throws {
+        for startY in stride(from: Float(0), through: height, by: 60) {
+            let edge = SIMD2(width, startY)
+            for lift in stride(from: Float(4), through: 44, by: 8) {
+                for pull in [Float(-600), -100, 100, 600] {
+                    let held = Fold.clamp(finger: SIMD2(width - lift, startY + pull), edge: edge, height: height, maxRadius: 33)
+                    let fold = try #require(Fold.make(edge: edge, finger: held, height: height, maxRadius: 33))
+                    let lifted = [SIMD2(width, 0), SIMD2(width, height)].map { simd_dot($0 - fold.tangent, fold.normal) }.max()!
+                    #expect(lifted < 2.6 * .pi * fold.radius, "\(startY) \(lift) \(pull)")
+                }
+            }
+        }
+    }
+
     /// Pulled hard up or down, the sheet used to crease flat through a corner of the spine.
     @Test func sheetKeepsItsCurveWhenPulledSideways() throws {
         for startY in stride(from: Float(20), through: height, by: 90) {
@@ -155,6 +170,23 @@ struct PageTurnTests {
         #expect(simd_distance(turn.finger, before) < 0.001)
     }
 
+    /// Flicked back hard, the sheet used to shoot past its resting place and crease into a triangle there.
+    @Test func neverFliesPastThePage() {
+        for direction in [PageTurn.Direction.forward, .backward] {
+            for speed in stride(from: Float(-9000), through: 9000, by: 750) {
+                var turn = make(direction, x: direction == .forward ? 430 : -430)
+                turn.drag(to: SIMD2(direction == .forward ? 380 : -380, 420))
+                turn.release(velocity: SIMD2(speed, 500))
+                var ended = false
+                for _ in 0..<240 where !ended {
+                    ended = turn.step(1.0 / 120) != nil
+                    #expect(abs(turn.finger.x) <= 475, "\(direction) \(speed)")
+                }
+                #expect(ended)
+            }
+        }
+    }
+
     @Test func endsOfTheBookResist() {
         var turn = make(blocked: true)
         turn.drag(to: SIMD2(-460, 300))
@@ -225,6 +257,34 @@ struct BookViewTests {
         a.move(600, 300)
         view.touchesMoved([a], with: Hand([a]))
         #expect(view.turn == nil)
+    }
+
+    @Test func swipingBackWhileASheetFallsBackTurnsThePageBefore() {
+        for wait in [0.02, 0.1] {
+            let view = book(), a = Finger(850, 100), b = Finger(500, 100)
+            // A sheet lifted forward and flicked back down...
+            view.touchesBegan([a], with: Hand([a]))
+            a.move(840, 100); view.touchesMoved([a], with: Hand([a]))
+            a.move(700, 100); view.touchesMoved([a], with: Hand([a]))
+            a.move(780, 100); view.touchesMoved([a], with: Hand([a]))
+            a.stage = .ended; view.touchesEnded([a], with: Hand([a]))
+            RunLoop.main.run(until: Date() + wait)
+            // ...and a second swipe to the right before it has settled.
+            view.touchesBegan([b], with: Hand([b]))
+            for x in stride(from: 520, through: 900, by: 20) {
+                b.move(CGFloat(x), 100); view.touchesMoved([b], with: Hand([b]))
+            }
+            #expect(view.turn?.direction == .backward)
+        }
+    }
+
+    @Test func aSwipeThatChangesItsMindTurnsTheOtherWay() {
+        let view = book(), a = Finger(500, 300)
+        view.touchesBegan([a], with: Hand([a]))
+        for x in [490, 480, 520, 560, 600] {
+            a.move(CGFloat(x), 300); view.touchesMoved([a], with: Hand([a]))
+        }
+        #expect(view.turn?.direction == .backward)
     }
 
     /// iOS keeps a picture of the app as it was when it left the screen.
