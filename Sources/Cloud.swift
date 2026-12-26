@@ -14,6 +14,9 @@ import UIKit
         var account: String?
         /// The reader deleted the app's data from the iCloud settings: nothing is sent until they sign in again.
         var isPaused = false
+        /// The iPhone has no iCloud account, or keeps it from this app. Kept: the engine says it only once.
+        /// Optional, for the files written before it was there.
+        var isSignedOut: Bool?
         var marks: [Mark.ID: Mark] = [:]
         var profile: Person?
         /// CloudKit's own fields of each record, to tell whether someone else has written it since.
@@ -35,12 +38,10 @@ import UIKit
     private(set) var memory = Memory()
     @ObservationIgnored private var engine: CKSyncEngine?
     @ObservationIgnored private let container = CKContainer(identifier: "iCloud.com.skfallin.bibbia")
-    /// False when the iPhone has no iCloud account, or keeps it from this app.
-    private var hasAccount = true
     private var isFull = false
 
     var backup: Backup {
-        if !hasAccount { return .off }
+        if memory.isSignedOut == true { return .off }
         if memory.isPaused { return .paused }
         // Before the first answer there is no account to have saved anything in.
         if memory.account != nil, pending.isEmpty { return .saved }
@@ -61,7 +62,7 @@ import UIKit
         memory = store.load() ?? Memory()
         // A file gone missing or unreadable is not a reader who took everything out: iCloud gives it back.
         if !marks.wasFound && !memory.marks.isEmpty || !profile.wasFound && memory.profile != nil {
-            memory = Memory(isPaused: memory.isPaused)
+            memory = Memory(isPaused: memory.isPaused, isSignedOut: memory.isSignedOut)
             // At once: the next time the app opens there may be a new file, with nothing in it.
             save()
         }
@@ -87,7 +88,7 @@ import UIKit
     /// Someone is looking at how the copy is doing: what is left goes now.
     func check() async {
         if let status = try? await container.accountStatus() { heard(status) }
-        guard hasAccount, let engine else { return }
+        guard memory.isSignedOut != true, let engine else { return }
         // With nothing to send, only this finds out that the copy was deleted elsewhere.
         try? await engine.fetchChanges()
         push()
@@ -96,7 +97,9 @@ import UIKit
 
     /// An account iCloud cannot tell about is as it was.
     func heard(_ status: CKAccountStatus) {
-        if status != .couldNotDetermine { hasAccount = status != .noAccount && status != .restricted }
+        guard status != .couldNotDetermine else { return }
+        memory.isSignedOut = status == .noAccount || status == .restricted
+        save()
     }
 
     /// The book closes: the time read goes now, not every ten seconds while reading.

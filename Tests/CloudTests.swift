@@ -48,10 +48,12 @@ struct CloudTests {
         let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try JSONEncoder().encode(Cloud.Memory(account: "a")).write(to: folder.appending(path: "Cloud.json"))
-        let cloud = Phone(folder).cloud
+        var cloud = Phone(folder).cloud
         #expect(cloud.backup == .saved)
         cloud.heard(.noAccount)
         #expect(cloud.backup == .off)
+        // The app opens again, and iCloud does not answer.
+        cloud = Phone(folder).cloud
         cloud.heard(.couldNotDetermine)
         #expect(cloud.backup == .off)
         cloud.heard(.available)
