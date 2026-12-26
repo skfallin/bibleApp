@@ -41,6 +41,8 @@ import UIKit
     @ObservationIgnored private var engine: CKSyncEngine?
     @ObservationIgnored private let container = CKContainer(identifier: "iCloud.com.skfallin.bibbia")
     private var isFull = false
+    /// Grows with all that is learnt about the account: an answer asked for before is out of date.
+    @ObservationIgnored private var news = 0
 
     var backup: Backup {
         if memory.isSignedOut == true { return .off }
@@ -84,13 +86,18 @@ import UIKit
         start()
         guard let engine else { return }
         push()
-        Task { try? await engine.fetchChanges() }
+        Task {
+            try? await engine.fetchChanges()
+            await confirm(engine)
+        }
     }
 
     /// Someone is looking at how the copy is doing: what is left goes now.
     func check() async {
+        let asked = news
         if let status = try? await container.accountStatus() {
-            heard(status, user: status == .available ? try? await container.userRecordID().recordName : nil)
+            let user = status == .available ? try? await container.userRecordID().recordName : nil
+            if asked == news { heard(status, user: user) }
         }
         guard memory.isSignedOut != true, let engine else { return }
         // With nothing to send, only this finds out that the copy was deleted elsewhere.
@@ -111,18 +118,20 @@ import UIKit
         case .couldNotDetermine, .temporarilyUnavailable: return
         @unknown default: return
         }
+        news += 1
         save()
     }
 
-    /// Asks iCloud who signed in and whether the copy is still there. Without an answer it stays to be confirmed.
+    /// Asks iCloud whether the copy is still there and whose it is. Without an answer it stays to be confirmed.
     private func confirm(_ engine: CKSyncEngine) async {
-        guard memory.isUnconfirmed == true, let user = try? await container.userRecordID().recordName else { return }
+        guard memory.isUnconfirmed == true, memory.isSignedOut != true, !memory.isPaused else { return }
+        let asked = news
         var failure: CKError.Code?
         do { _ = try await container.privateCloudDatabase.recordZone(for: Self.zone) } catch {
             failure = (error as? CKError)?.code ?? .internalError
         }
-        // The account may have changed again while iCloud was answering.
-        guard user == memory.account else { return }
+        // Who it is comes last: had the account changed in between, the zone would be of the one before.
+        guard let user = try? await container.userRecordID().recordName, user == memory.account, asked == news else { return }
         switch failure {
         case nil: break
         case .zoneNotFound: rebuild(engine)
@@ -133,8 +142,9 @@ import UIKit
     }
 
     func confirmed(_ user: String) {
-        guard user == memory.account else { return }
+        guard user == memory.account, memory.isSignedOut != true else { return }
         memory.isUnconfirmed = false
+        news += 1
         save()
     }
 
@@ -349,6 +359,7 @@ extension Cloud: CKSyncEngineDelegate {
     private func pause(_ engine: CKSyncEngine) {
         memory.forget()
         memory.isPaused = true
+        news += 1
         engine.state.remove(pendingDatabaseChanges: engine.state.pendingDatabaseChanges)
         engine.state.remove(pendingRecordZoneChanges: engine.state.pendingRecordZoneChanges)
     }

@@ -67,6 +67,12 @@ struct CloudTests {
         #expect(cloud.backup == .waiting)
         cloud.confirmed("b")
         #expect(cloud.backup == .waiting)
+        // An answer that comes once signed out again is worth nothing.
+        cloud.heard(.noAccount)
+        cloud.confirmed("a")
+        #expect(cloud.backup == .off)
+        cloud.heard(.available)
+        #expect(cloud.backup == .waiting)
         cloud.confirmed("a")
         #expect(cloud.backup == .saved)
         cloud.heard(.temporarilyUnavailable)
