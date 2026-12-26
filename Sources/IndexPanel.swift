@@ -72,6 +72,12 @@ struct IndexPanel: View {
     private static let chapters = "chapters"
     private var currentChapter: Int { max(1, reader.place.verse / 1000) }
 
+    /// The chapter of this book where the reading stopped, as the open version counts it.
+    private func stopChapter(_ book: Book) -> Int? {
+        guard let stop = reader.stop, stop.book == book.code else { return nil }
+        return stop.verse(in: reader.version).map { max(1, $0 / 1000) }
+    }
+
     private func showPlace(_ scroll: ScrollViewProxy) {
         guard let book = part.books.first(where: { $0.code == reader.place.book }) else { return }
         scroll.scrollTo(book, anchor: .top)
@@ -83,6 +89,7 @@ struct IndexPanel: View {
 
     @ViewBuilder private func row(_ book: Book, _ scroll: ScrollViewProxy) -> some View {
         let current = book.code == reader.place.book
+        let stopped = stopChapter(book) != nil
         Button {
             if book.chapters == 1 { return open(book, 1) }
             withAnimation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0)) {
@@ -95,6 +102,9 @@ struct IndexPanel: View {
                 Text(book.name)
                     .font(.custom("IowanOldStyle-Roman", size: 19, relativeTo: .body))
                     .foregroundStyle(Color(current ? BookText.accent : BookText.ink))
+                if stopped {
+                    Image(systemName: "bookmark.fill").font(.footnote).foregroundStyle(Color(BookText.accent))
+                }
                 Spacer()
                 if book.chapters > 1 {
                     Image(systemName: "chevron.down")
@@ -107,7 +117,7 @@ struct IndexPanel: View {
             .contentShape(.rect)
         }
         .buttonStyle(PressedRow())
-        .accessibilityValue(current ? "Libro aperto" : "")
+        .accessibilityValue([current ? "Libro aperto" : nil, stopped ? "Segno di lettura" : nil].compactMap(\.self).joined(separator: ", "))
         .accessibilityHint(book.chapters == 1 ? "Apre il libro" : opened == book ? "Nasconde i capitoli" : "Mostra i capitoli")
         if opened == book {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 48), spacing: 4)], spacing: 4) {
@@ -121,6 +131,7 @@ struct IndexPanel: View {
 
     private func chapter(_ book: Book, _ number: Int) -> some View {
         let current = book.code == reader.place.book && number == currentChapter
+        let stopped = number == stopChapter(book)
         return Button { open(book, number) } label: {
             Text("\(number)")
                 .font(.custom("IowanOldStyle-Roman", size: 17, relativeTo: .body))
@@ -130,9 +141,21 @@ struct IndexPanel: View {
                 .foregroundStyle(current ? card : Color(BookText.ink))
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(Color(current ? BookText.accent : BookText.ink).opacity(current ? 1 : 0.06), in: .rect(cornerRadius: 12))
+                .overlay {
+                    if stopped, !current { RoundedRectangle(cornerRadius: 12).strokeBorder(Color(BookText.accent), lineWidth: 1.5) }
+                }
+                .overlay(alignment: .topTrailing) {
+                    if stopped {
+                        Image(systemName: "bookmark.fill")
+                            .font(.system(size: 9))
+                            .foregroundStyle(current ? card : Color(BookText.accent))
+                            .padding(5)
+                    }
+                }
         }
         .buttonStyle(PressedRow())
         .accessibilityLabel("\(book.singular) \(number)")
+        .accessibilityValue(stopped ? "Segno di lettura" : "")
         .accessibilityAddTraits(current ? .isSelected : [])
     }
 
