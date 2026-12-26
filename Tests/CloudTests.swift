@@ -44,6 +44,20 @@ private final class Server {
 }
 
 struct CloudTests {
+    @Test func withoutAnAccountNothingIsSaidToBeSafe() throws {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try JSONEncoder().encode(Cloud.Memory(account: "a")).write(to: folder.appending(path: "Cloud.json"))
+        let cloud = Phone(folder).cloud
+        #expect(cloud.backup == .saved)
+        cloud.heard(.noAccount)
+        #expect(cloud.backup == .off)
+        cloud.heard(.couldNotDetermine)
+        #expect(cloud.backup == .off)
+        cloud.heard(.available)
+        #expect(cloud.backup == .saved)
+    }
+
     @Test func aNewIPhoneFindsEverything() {
         let server = Server(), old = Phone(), new = Phone()
         old.marks.change(to: [mark(3016, note: "Nota"), mark(3018)])

@@ -86,10 +86,17 @@ import UIKit
 
     /// Someone is looking at how the copy is doing: what is left goes now.
     func check() async {
-        if let status = try? await container.accountStatus() { hasAccount = status != .noAccount && status != .restricted }
+        if let status = try? await container.accountStatus() { heard(status) }
         guard hasAccount, let engine else { return }
+        // With nothing to send, only this finds out that the copy was deleted elsewhere.
+        try? await engine.fetchChanges()
         push()
         try? await engine.sendChanges()
+    }
+
+    /// An account iCloud cannot tell about is as it was.
+    func heard(_ status: CKAccountStatus) {
+        if status != .couldNotDetermine { hasAccount = status != .noAccount && status != .restricted }
     }
 
     /// The book closes: the time read goes now, not every ten seconds while reading.
@@ -124,7 +131,11 @@ import UIKit
         return changes
     }
 
-    func push() { engine?.state.add(pendingRecordZoneChanges: pending) }
+    func push() {
+        // The marks follow the zone, see makeZone.
+        guard let engine, engine.state.pendingDatabaseChanges.isEmpty else { return }
+        engine.state.add(pendingRecordZoneChanges: pending)
+    }
 
     func record(_ id: CKRecord.ID) -> CKRecord? {
         let data: Data?
@@ -245,7 +256,7 @@ extension Cloud: CKSyncEngineDelegate {
         case .accountChange(let change):
             switch change.changeType {
             case .signIn(let user), .switchAccounts(_, let user): meet(user, syncEngine)
-            case .signOut: break
+            case .signOut: heard(.noAccount)
             @unknown default: break
             }
         case .fetchedDatabaseChanges(let changes):
@@ -259,7 +270,7 @@ extension Cloud: CKSyncEngineDelegate {
             settle(changes, syncEngine)
         case .sentDatabaseChanges(let changes):
             isFull = changes.failedZoneSaves.contains { $0.error.code == .quotaExceeded }
-            if changes.savedZones.contains(where: { $0.zoneID == Self.zone }) { push() }
+            if changes.savedZones.contains(where: { $0.zoneID == Self.zone }) { syncEngine.state.add(pendingRecordZoneChanges: pending) }
             for failure in changes.failedZoneSaves { NSLog("iCloud zone not saved: %@", "\(failure.error.code)") }
         default: break
         }
@@ -269,6 +280,7 @@ extension Cloud: CKSyncEngineDelegate {
         // Another account knows nothing of what the one before had.
         if memory.account != user.recordName { memory.forget() }
         memory.account = user.recordName
+        heard(.available)
         memory.isPaused = false
         makeZone(engine)
         save()
