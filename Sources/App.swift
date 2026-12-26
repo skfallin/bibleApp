@@ -197,6 +197,7 @@ private struct Appointments: ViewModifier {
         var isOn: Bool
         var isKept: Bool
         var isActive: Bool
+        var isLoaded: Bool
     }
 
     /// What there is to read on the open pages.
@@ -209,6 +210,7 @@ private struct Appointments: ViewModifier {
 
     private struct Progress: Equatable {
         var day: Int
+        var isReady: Bool
         var isKept: Bool
         var best: Int
     }
@@ -239,12 +241,14 @@ private struct Appointments: ViewModifier {
                 profile.person.habit.read(verses, of: book.code, in: BookText.verses(book, sight.version), on: Day.of(.now))
             }
             .onChange(of: progress) { old, new in
-                guard profile.person.isReady, new.isKept, !old.isKept, new.day == old.day else { return }
+                guard old.isReady, new.isKept, !old.isKept, new.day == old.day else { return }
                 notice = Notice(streak: profile.person.habit.streak(on: new.day),
                                 seal: Seal.all.first { $0.count > old.best && $0.count <= new.best })
             }
             .overlay(alignment: .topLeading) { NoticeBanner(notice: $notice) }
             .onChange(of: plan, initial: true) { _, plan in
+                // The reminders already set stay until the profile that asked for them is read.
+                guard plan.isLoaded else { return }
                 Reminders.plan(plan.isOn ? profile.person.habit : nil)
                 if plan.isActive { Reminders.clear() }
             }
@@ -256,13 +260,13 @@ private struct Appointments: ViewModifier {
 
     private var progress: Progress {
         let habit = profile.person.habit, today = Day.of(.now)
-        return Progress(day: today, isKept: habit.isKept(on: today), best: habit.best(on: today))
+        return Progress(day: today, isReady: profile.person.isReady, isKept: habit.isKept(on: today), best: habit.best(on: today))
     }
 
     private var plan: Plan {
         let person = profile.person
         return Plan(goal: person.habit.goal, isOn: person.isReady && person.reminders,
-                    isKept: person.habit.isKept(on: Day.of(.now)), isActive: phase == .active)
+                    isKept: person.habit.isKept(on: Day.of(.now)), isActive: phase == .active, isLoaded: profile.isLoaded)
     }
 }
 

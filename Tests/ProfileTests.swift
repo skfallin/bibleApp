@@ -58,7 +58,9 @@ import UIKit
         profile.person.name = "Bruno"
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
         #expect(Profile(file: file).person.name == "Anna")
+        #expect(!profile.isLoaded)
         profile.retry()
+        #expect(profile.isLoaded)
         #expect(profile.person.name == "Anna")
         profile.person.name = "Carla"
         #expect(Profile(file: file).person.name == "Carla")

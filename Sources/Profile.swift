@@ -17,6 +17,8 @@ nonisolated struct Person: Codable, Equatable {
         didSet { if person != oldValue { store.save(person) } }
     }
     @ObservationIgnored private let store: Store<Person>
+    /// False while the saved profile may still have to be read.
+    var isLoaded: Bool { store.canSave }
 
     init(file: URL = .applicationSupportDirectory.appending(path: "Profile.json")) {
         store = Store(file: file)

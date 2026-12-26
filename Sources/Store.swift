@@ -16,7 +16,7 @@ final class Store<Value: Codable> {
             data = try Data(contentsOf: file)
         } catch {
             canSave = (error as? CocoaError)?.code == .fileReadNoSuchFile
-            if !canSave { NSLog("\(file.lastPathComponent) not read: \(error)") }
+            if !canSave { NSLog("%@ not read: %@", file.lastPathComponent, "\(error)") }
             return nil
         }
         if let value = try? JSONDecoder().decode(Value.self, from: data), isSound(value) {
@@ -29,7 +29,7 @@ final class Store<Value: Codable> {
             try FileManager.default.moveItem(at: file, to: file.deletingLastPathComponent().appending(path: name))
             canSave = true
         } catch {
-            NSLog("\(file.lastPathComponent) not set aside: \(error)")
+            NSLog("%@ not set aside: %@", file.lastPathComponent, "\(error)")
         }
         return nil
     }
@@ -41,7 +41,7 @@ final class Store<Value: Codable> {
             try JSONEncoder().encode(value).write(to: file, options: .atomic)
         } catch {
             // shortcut: a full disk is only logged, tell the reader if it ever happens to someone.
-            NSLog("\(file.lastPathComponent) not saved: \(error)")
+            NSLog("%@ not saved: %@", file.lastPathComponent, "\(error)")
         }
     }
 }
