@@ -12,13 +12,12 @@ struct PenBar: View {
             tool(.pen, "pencil.tip", "Penna")
             tool(.highlighter, "highlighter", "Evidenziatore")
             tool(.eraser, "eraser", "Gomma")
-            divider
             ForEach(Ink.allCases, id: \.self, content: dot)
-            divider
             item("arrow.uturn.backward", "Annulla") { marks.undo() }
                 .disabled(!marks.canUndo)
             if pen.hasPencil {
                 item("hand.draw", "Disegna anche con il dito", selected: !pen.pencilOnly) { pen.pencilOnly.toggle() }
+                    .accessibilityAddTraits(.isToggle)
             }
             if closes { item("checkmark", "Fine") { pen.isOn = false } }
         }
@@ -28,10 +27,6 @@ struct PenBar: View {
         .shadow(color: Color(BookText.ink).opacity(0.18), radius: 8, y: 3)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Strumenti della penna")
-    }
-
-    private var divider: some View {
-        Rectangle().fill(Color(BookText.ink).opacity(0.14)).frame(width: 1, height: 22).padding(.horizontal, 3)
     }
 
     private func tool(_ tool: Tool, _ symbol: String, _ name: String) -> some View {
@@ -54,17 +49,20 @@ struct PenBar: View {
 
     private func dot(_ ink: Ink) -> some View {
         let felt = pen.tool == .highlighter, selected = pen.tool != .eraser && pen.ink == ink
-        return Button { pen.ink = ink } label: {
+        return Button {
+            // A colour is asked for to write with.
+            if pen.tool == .eraser { pen.tool = .pen }
+            pen.ink = ink
+        } label: {
             Circle()
                 .fill(Color(felt ? ink.felt : ink.colour))
-                .overlay { Circle().strokeBorder(Color(BookText.ink).opacity(0.18)) }
+                .overlay { Circle().strokeBorder(Color(BookText.ink).opacity(felt ? 0.45 : 0.18)) }
                 .frame(width: 20, height: 20)
                 .padding(3)
                 .overlay { Circle().strokeBorder(Color(BookText.ink), lineWidth: 1.5).opacity(selected ? 1 : 0) }
         }
         .buttonStyle(BarButton())
-        .disabled(pen.tool == .eraser)
-        .accessibilityLabel(ink.name)
+        .accessibilityLabel("Colore \(ink.name.lowercased())")
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityShowsLargeContentViewer { Text(ink.name) }
     }

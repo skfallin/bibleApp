@@ -223,6 +223,7 @@ final class BookView: MTKView {
             if reader.place != anchor { reader.place = anchor }
         }
         accessibilityLabel = (page.page..<page.page + step).map(layout.text(of:)).joined(separator: "\n")
+        tellMarks()
         setNeedsDisplay()
         // Prepare the neighbours once this frame is out, so a swipe never waits for text drawing.
         DispatchQueue.main.async { [weak self] in self?.prepare() }
@@ -313,7 +314,7 @@ final class BookView: MTKView {
         for mark in own where mark.shape != .highlight { MarkDrawing.paint(mark, words: words, width: width) }
         let others = here.filter { $0.version != version }
         guard !others.isEmpty else { return }
-        let x = layout.metrics.isLeft(id.page) ? layout.metrics.outer - 12 : width - layout.metrics.outer + 12
+        let x = layout.metrics.isLeft(id.page) ? layout.metrics.outer - 8 : width - layout.metrics.outer + 8
         var seen = -1
         for word in words where word.spot.word == 0 && word.spot.verse != seen {
             seen = word.spot.verse
@@ -329,11 +330,27 @@ final class BookView: MTKView {
         return mark.start.verse...mark.end.verse ~= there
     }
 
+    /// VoiceOver reads the marks after the text of the page.
+    private func tellMarks() {
+        guard let layout = layout(page.book) else { return }
+        let end = NSMaxRange(layout.range(of: min(page.page + step, layout.pageCount) - 1)) - 1
+        let first = layout.verse(at: layout.firstCharacter(of: page.page)).verse, last = layout.verse(at: max(end, 0)).verse
+        accessibilityValue = shown.filter { $0.book == books[page.book].code }.compactMap { mark in
+            if mark.version == version {
+                return mark.start.verse <= last && first <= mark.end.verse ? "\(mark.kind) \(mark.verses)" : nil
+            }
+            guard let here = Numbering.verse(mark.start.verse, book: mark.book, from: mark.version, to: version),
+                  first...last ~= here else { return nil }
+            return "Segno in \(mark.version.name) a \(here.reference(to: here))"
+        }.joined(separator: ", ")
+    }
+
     /// Redraws only the pages where something changed.
     private func show(marks new: [Mark]) {
         guard new != shown else { return }
         let changed = new.filter { !shown.contains($0) } + shown.filter { !new.contains($0) }
         shown = new
+        tellMarks()
         for id in Set(textures.keys).union(sharp.keys) where id.page >= 0 {
             guard let layout = layouts[metrics!]?[id.book], id.page < layout.pageCount else { continue }
             let first = layout.verse(at: layout.firstCharacter(of: id.page)).verse
@@ -482,6 +499,7 @@ final class BookView: MTKView {
     private func letGo(velocity: CGPoint = .zero) {
         pinch = nil
         pan = nil
+        let velocity = UIAccessibility.isReduceMotionEnabled ? .zero : velocity
         var target = zoom
         // Slowing down exponentially, this is how far that speed leads.
         let time = velocity == .zero ? 0.09 : 0.28
@@ -604,6 +622,11 @@ final class BookView: MTKView {
         if touches.contains(where: { $0.timestamp - lastPencil < 0.3 }) && lastPencil >= 0 {
             resting.formUnion(touches)
             return
+        }
+        if let stroke, stroke.points.count <= 8, touches.first!.timestamp - stroke.began > 0.5 {
+            // Still for that long, it was a thumb holding the book.
+            resting.insert(stroke.touch)
+            dropStroke()
         }
         let down = present.subtracting(resting)
         guard down.count == 1, let first = touches.first else {

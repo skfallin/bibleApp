@@ -50,7 +50,7 @@ private struct ReadingView: View {
                         .padding(.bottom, max(safe.bottom, column ? 24 : 12))
                         .transition(.opacity)
                 }
-                if pen.isOn { penBar(in: size, column: column, bottom: safe.bottom) }
+                if pen.isOn, panel == nil { penBar(in: size, column: column, bottom: safe.bottom) }
             }
             .frame(width: size.width, height: size.height)
             .ignoresSafeArea()
@@ -74,7 +74,7 @@ private struct ReadingView: View {
         return PenBar(pen: pen, marks: marks, closes: !column)
             .frame(maxWidth: min(width, 480))
             .padding(.trailing, column ? 78 : 12)
-            .padding(.bottom, max(bottom, 12) - (column ? 6 : 0))
+            .padding(.bottom, max(bottom, 12) - (column ? 14 : 0))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             .transition(growing(from: .bottomTrailing))
     }

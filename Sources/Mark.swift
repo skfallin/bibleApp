@@ -28,6 +28,26 @@ nonisolated struct Mark: Codable, Identifiable, Equatable, Sendable {
     /// Free drawings only: strokes measured in font sizes from the start of the first word's baseline.
     var strokes: [[CGPoint]] = []
     var date = Date()
+
+    var kind: String {
+        switch shape {
+        case .underline: "Sottolineato"
+        case .circle: "Cerchiato"
+        case .highlight: "Evidenziato"
+        case .free: "Disegno"
+        }
+    }
+    /// Chapter and verses, as in "14,26-27".
+    var verses: String { start.verse.reference(to: end.verse) }
+}
+
+nonisolated extension Int {
+    /// Written as in Italian Bibles, from this verse to another of the same book.
+    func reference(to end: Int) -> String {
+        let from = "\(self / 1000),\(self % 1000)"
+        if end == self { return from }
+        return end / 1000 == self / 1000 ? "\(from)-\(end % 1000)" : "\(from) - \(end / 1000),\(end % 1000)"
+    }
 }
 
 /// Every mark, kept on the device.
