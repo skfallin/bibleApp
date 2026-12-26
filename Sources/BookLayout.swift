@@ -1,6 +1,6 @@
 import UIKit
 
-struct PageMetrics: Equatable {
+struct PageMetrics: Hashable {
     var size: CGSize
     /// Two facing pages, or one on its own.
     var spread: Bool

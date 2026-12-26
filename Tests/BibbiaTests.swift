@@ -148,3 +148,18 @@ struct PageTurnTests {
         #expect(settle(turn) == .returned)
     }
 }
+
+struct BookViewTests {
+    /// iOS keeps a picture of the app as it was when it left the screen.
+    @Test func leavingTheAppPutsTheSheetDown() {
+        UserDefaults.standard.set("forward,900,560,600,480", forKey: "pose")
+        defer { UserDefaults.standard.removeObject(forKey: "pose") }
+        let text = NSAttributedString(string: String(repeating: "Nel principio era la Parola. ", count: 400))
+        let view = BookView(text: text, title: "Giovanni")
+        view.frame = CGRect(x: 0, y: 0, width: 951, height: 669)
+        view.layoutIfNeeded()
+        #expect(view.turn != nil)
+        NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
+        #expect(view.turn == nil)
+    }
+}

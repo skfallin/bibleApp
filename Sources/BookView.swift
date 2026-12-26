@@ -23,12 +23,14 @@ final class BookView: MTKView {
     private let queue: MTLCommandQueue
     private let pipeline: MTLRenderPipelineState
     private var layout: BookLayout?
+    /// One per shape of the device, so folding back and forth paginates only once.
+    private var layouts: [PageMetrics: BookLayout] = [:]
     private var textures: [Int: MTLTexture] = [:]
     /// First visible page.
     private var page = 0
     /// Survives repagination, unlike the page number.
     private var anchor = 0
-    private var turn: PageTurn?
+    private(set) var turn: PageTurn?
     private var link: CADisplayLink?
     private var lastTick: CFTimeInterval = 0
 
@@ -54,6 +56,9 @@ final class BookView: MTKView {
         enableSetNeedsDisplay = true
         isAccessibilityElement = true
         accessibilityTraits = [.staticText, .causesPageTurn]
+        // iOS photographs the app on its way out and shows that picture on return: never leave a sheet in mid-air.
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(leave), name: UIApplication.willResignActiveNotification, object: nil)
     }
 
     @available(*, unavailable) required init(coder: NSCoder) { fatalError() }
@@ -73,10 +78,10 @@ final class BookView: MTKView {
             top: max(safe.top, 24) + 30, bottom: max(safe.bottom, 12) + 38,
             inner: spread ? 34 : max(side, 26), outer: max(side, spread ? 34 : 26))
         guard metrics != layout?.metrics else { return }
-        turn = nil
-        stopLink()
+        settle()
         textures = [:]
-        let layout = BookLayout(text: text, title: title, metrics: metrics)
+        let layout = layouts[metrics] ?? BookLayout(text: text, title: title, metrics: metrics)
+        layouts[metrics] = layout
         self.layout = layout
         show(layout.page(containing: anchor), keepingAnchor: true)
         #if DEBUG
@@ -191,6 +196,19 @@ final class BookView: MTKView {
         turn = nil
         stopLink()
         if outcome == .turned { show(page + (direction == .forward ? step : -step)) } else { setNeedsDisplay() }
+    }
+
+    /// Ends a turn at once, on the page it was heading for, and lets go of the finger.
+    private func settle() {
+        touch = nil
+        guard let turn else { return }
+        finish(turn.isCommitted ? .turned : .returned)
+    }
+
+    @objc private func leave() {
+        guard turn != nil else { return }
+        settle()
+        draw()
     }
 
     /// Screen point to book coordinates, with the spine at x = 0.

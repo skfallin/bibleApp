@@ -71,8 +71,11 @@ nonisolated struct PageTurn {
         targetX = towardsCommit && !blocked ? commitX : startX
     }
 
+    /// Released, and on its way to the next page.
+    var isCommitted: Bool { !isDragging && targetX == commitX }
+
     /// Nearly landed: a new swipe should start the next sheet instead of catching this one.
-    var isLanding: Bool { !isDragging && targetX == commitX && abs(finger.x - targetX) < width * 0.35 }
+    var isLanding: Bool { isCommitted && abs(finger.x - targetX) < width * 0.35 }
 
     /// Critically damped spring, exact for any frame duration.
     mutating func step(_ dt: Float) -> Outcome? {
