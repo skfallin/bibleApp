@@ -26,6 +26,7 @@ final class Store<Value: Codable> {
         if let value = try? JSONDecoder().decode(Value.self, from: data), isSound(value) {
             canSave = true
             wasFound = true
+            isSaved = true
             return value
         }
         // Set aside for a build that can read it.

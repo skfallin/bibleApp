@@ -23,28 +23,23 @@ private struct Phone {
     }
 
     var saves: Set<CKRecord.ID> { Set(cloud.pending.compactMap { if case .saveRecord(let id) = $0 { id } else { nil } }) }
-    var deletions: Set<CKRecord.ID> { Set(cloud.pending.compactMap { if case .deleteRecord(let id) = $0 { id } else { nil } }) }
 }
 
 /// What iCloud would hold and hand to the others.
 private final class Server {
     var records: [CKRecord.ID: CKRecord] = [:]
-    var gone: Set<CKRecord.ID> = []
 
     /// Fetches, then sends what is left.
     func sync(_ phone: Phone) {
-        phone.cloud.receive(Array(records.values), deleted: Array(gone))
-        let sent = phone.saves.compactMap(phone.cloud.record), deleted = phone.deletions
-        for record in sent {
-            records[record.recordID] = record
-            gone.remove(record.recordID)
-        }
-        for id in deleted {
-            records[id] = nil
-            gone.insert(id)
-        }
-        phone.cloud.sent(sent, deleted: Array(deleted))
+        phone.cloud.receive(Array(records.values))
+        send(phone)
         #expect(phone.cloud.pending.isEmpty)
+    }
+
+    func send(_ phone: Phone) {
+        let sent = phone.saves.compactMap(phone.cloud.record)
+        for record in sent { records[record.recordID] = record }
+        phone.cloud.sent(sent)
     }
 }
 
@@ -103,6 +98,37 @@ struct CloudTests {
         #expect(a.marks.all.map(\.note) == ["Importante"] && a.marks.all == b.marks.all)
     }
 
+    @Test func aRemovalNeverReachesICloudUnseen() throws {
+        let server = Server(), a = Phone(), b = Phone(), one = mark(3016), id = Cloud.id(one.id)
+        a.marks.change(to: [one])
+        server.sync(a)
+        server.sync(b)
+        b.marks.write("Importante", on: one.id)
+        server.sync(b)
+        a.marks.remove([one.id])
+        // A save, which iCloud turns down when the record has changed, and never a deletion.
+        #expect(a.cloud.pending == [.saveRecord(id)] && a.cloud.record(id) != nil)
+        a.cloud.receive([try #require(server.records[id])])
+        #expect(a.marks.all.map(\.note) == ["Importante"] && a.cloud.pending.isEmpty)
+    }
+
+    @Test func aMarkTakenOutCanComeBack() {
+        let server = Server(), a = Phone(), b = Phone(), one = mark(3016)
+        a.marks.change(to: [one])
+        server.sync(a)
+        server.sync(b)
+        a.marks.change(to: [])
+        server.sync(a)
+        server.sync(b)
+        #expect(b.marks.all.isEmpty)
+        a.marks.change(to: [one])
+        server.sync(a)
+        server.sync(b)
+        #expect(b.marks.all == [one])
+        // Drawn and undone before it was sent, it is nobody's business.
+        #expect(a.cloud.record(Cloud.id(UUID())) == nil)
+    }
+
     @Test func theSameVerseMarkedOnTwoPhonesIsOneMark() {
         let server = Server(), a = Phone(), b = Phone()
         a.marks.change(to: [mark(3016, 0...3, note: "A", at: 1)])
@@ -111,7 +137,7 @@ struct CloudTests {
             server.sync(a)
             server.sync(b)
         }
-        #expect(a.marks.all == b.marks.all && a.marks.all.count == 1 && server.records.count == 1)
+        #expect(a.marks.all == b.marks.all && a.marks.all.count == 1)
         #expect(a.marks.all[0].note == "A\nB" && a.marks.all[0].start.word == 0 && a.marks.all[0].end.word == 6)
     }
 
@@ -125,6 +151,32 @@ struct CloudTests {
         #expect(again.marks.all.isEmpty && again.cloud.pending.isEmpty)
         server.sync(again)
         #expect(again.marks.all == [kept])
+    }
+
+    @Test func aLostFileIsNotARemovalTheNextTimeEither() throws {
+        let server = Server(), a = Phone(), kept = mark(3016), new = mark(3018)
+        a.marks.change(to: [kept])
+        server.sync(a)
+        try Data("{".utf8).write(to: a.folder.appending(path: "Marks.json"))
+        // Closed before iCloud answers, with something new drawn.
+        Phone(a.folder).marks.change(to: [new])
+        let again = Phone(a.folder)
+        #expect(again.saves == [Cloud.id(new.id)])
+        server.sync(again)
+        #expect(Set(again.marks.all.map(\.id)) == [kept.id, new.id])
+    }
+
+    @Test func aFileReadAtLastIsSaved() throws {
+        let file = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).json")
+        // A folder in its place cannot be read, like a file on a locked iPhone.
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: true)
+        let store = Store<[Int]>(file: file)
+        #expect(store.load() == nil && !store.canSave)
+        store.save([])
+        #expect(!store.isSaved)
+        try FileManager.default.removeItem(at: file)
+        try Data("[1]".utf8).write(to: file)
+        #expect(store.load() == [1] && store.isSaved)
     }
 
     @Test func theBackupIsNotSaidToBeSavedBeforeItIs() {

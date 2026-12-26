@@ -23,6 +23,8 @@ struct FirstRun: View {
 
     private func finish() {
         if writesWithPencil { pen.pencilOnly = true }
+        // The last page may still be fading when the profile comes from iCloud, with its history.
+        guard !profile.person.isReady else { return }
         // The first appointment counts from the day the book is opened.
         profile.person.habit = Habit(goal: profile.person.habit.goal, from: Day.of(.now))
         profile.person.isReady = true

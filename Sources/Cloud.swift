@@ -62,6 +62,8 @@ import UIKit
         // A file gone missing or unreadable is not a reader who took everything out: iCloud gives it back.
         if !marks.wasFound && !memory.marks.isEmpty || !profile.wasFound && memory.profile != nil {
             memory = Memory(isPaused: memory.isPaused)
+            // At once: the next time the app opens there may be a new file, with nothing in it.
+            save()
         }
         return store.canSave
     }
@@ -96,6 +98,7 @@ import UIKit
         push()
         var task = UIBackgroundTaskIdentifier.invalid
         func end() {
+            guard task != .invalid else { return }
             UIApplication.shared.endBackgroundTask(task)
             task = .invalid
         }
@@ -113,7 +116,9 @@ import UIKit
         guard !memory.isPaused else { return [] }
         let here = Set(marks.all.map(\.id))
         var changes = marks.all.filter { memory.marks[$0.id] != $0 }.map { CKSyncEngine.PendingRecordZoneChange.saveRecord(Self.id($0.id)) }
-        changes += memory.marks.keys.filter { !here.contains($0) }.map { .deleteRecord(Self.id($0)) }
+        // Emptied, not deleted: iCloud deletes without looking, even what another device has just written.
+        // shortcut: the empty records stay, delete the old ones if they ever become thousands.
+        changes += memory.marks.keys.filter { !here.contains($0) }.map { .saveRecord(Self.id($0)) }
         // Before the first run is over there is no profile, only its defaults.
         if profile.person.isReady, profile.person != memory.profile { changes.append(.saveRecord(Self.profileID)) }
         return changes
@@ -126,7 +131,10 @@ import UIKit
         if id == Self.profileID {
             data = try? JSONEncoder().encode(profile.person)
         } else {
-            data = marks.all.first { Self.id($0.id) == id }.flatMap { try? JSONEncoder().encode($0) }
+            let mark = marks.all.first { Self.id($0.id) == id }
+            // Neither here nor there: undone before it was sent.
+            guard mark != nil || UUID(uuidString: id.recordName).flatMap({ memory.marks[$0] }) != nil else { return nil }
+            data = try? JSONEncoder().encode(mark)
         }
         guard let data else { return nil }
         let record = memory.tags[id.recordName].flatMap(Self.record(from:))
@@ -144,12 +152,13 @@ import UIKit
         var now = before
         var person = profile.person
         for record in records {
-            if record.recordID == Self.profileID, let server: Person = Self.content(of: record) {
+            if record.recordID == Self.profileID, let server = Self.content(Person.self, of: record) {
                 person = Person.merging(person, memory.profile, server)
                 memory.profile = server
-            } else if let server: Mark = Self.content(of: record), server.isSound, Self.id(server.id) == record.recordID {
-                now[server.id] = Mark.merging(now[server.id], memory.marks[server.id], server)
-                memory.marks[server.id] = server
+            } else if let id = UUID(uuidString: record.recordID.recordName), let server = Self.content(Mark?.self, of: record),
+                      server.map({ $0.isSound && $0.id == id }) ?? true {
+                now[id] = Mark.merging(now[id], memory.marks[id], server)
+                memory.marks[id] = server
             } else {
                 unread.insert(record.recordID)
                 continue
@@ -172,16 +181,15 @@ import UIKit
     }
 
     /// What was sent is now what the server has.
-    func sent(_ records: [CKRecord], deleted: [CKRecord.ID] = []) {
+    func sent(_ records: [CKRecord]) {
         for record in records {
             if record.recordID == Self.profileID {
-                memory.profile = Self.content(of: record)
-            } else if let mark: Mark = Self.content(of: record) {
-                memory.marks[mark.id] = mark
+                memory.profile = Self.content(Person.self, of: record)
+            } else if let id = UUID(uuidString: record.recordID.recordName), let mark = Self.content(Mark?.self, of: record) {
+                memory.marks[id] = mark
             }
             memory.tags[record.recordID.recordName] = Self.tag(of: record)
         }
-        deleted.forEach(forget)
         save()
     }
 
@@ -200,8 +208,10 @@ import UIKit
 
     static func id(_ mark: Mark.ID) -> CKRecord.ID { CKRecord.ID(recordName: mark.uuidString, zoneID: zone) }
 
-    private static func content<Value: Decodable>(of record: CKRecord) -> Value? {
-        (record.encryptedValues["data"] as? Data).flatMap { try? JSONDecoder().decode(Value.self, from: $0) }
+    /// Nil when it cannot be read. A mark taken out can: it is a null.
+    private static func content<Value: Decodable>(_ type: Value.Type, of record: CKRecord) -> Value? {
+        guard let data = record.encryptedValues["data"] as? Data else { return nil }
+        do { return try JSONDecoder().decode(type, from: data) } catch { return nil }
     }
 
     private static func tag(of record: CKRecord) -> Data {
@@ -240,8 +250,7 @@ extension Cloud: CKSyncEngineDelegate {
             }
         case .fetchedDatabaseChanges(let changes):
             guard let deletion = changes.deletions.first(where: { $0.zoneID == Self.zone }) else { break }
-            memory.forget()
-            if deletion.reason == .purged { memory.isPaused = true } else { rebuild(syncEngine) }
+            if deletion.reason == .purged { pause(syncEngine) } else { rebuild(syncEngine) }
             save()
         case .fetchedRecordZoneChanges(let changes):
             receive(changes.modifications.map(\.record), deleted: changes.deletions.map(\.recordID))
@@ -249,6 +258,8 @@ extension Cloud: CKSyncEngineDelegate {
         case .sentRecordZoneChanges(let changes):
             settle(changes, syncEngine)
         case .sentDatabaseChanges(let changes):
+            isFull = changes.failedZoneSaves.contains { $0.error.code == .quotaExceeded }
+            if changes.savedZones.contains(where: { $0.zoneID == Self.zone }) { push() }
             for failure in changes.failedZoneSaves { NSLog("iCloud zone not saved: %@", "\(failure.error.code)") }
         default: break
         }
@@ -259,20 +270,34 @@ extension Cloud: CKSyncEngineDelegate {
         if memory.account != user.recordName { memory.forget() }
         memory.account = user.recordName
         memory.isPaused = false
-        rebuild(engine)
+        makeZone(engine)
         save()
     }
 
-    /// The engine drops what was queued when the account or the zone goes.
-    private func rebuild(_ engine: CKSyncEngine) {
+    /// The marks follow once the zone is there: sent with it, they would fail and ask for it again, without end.
+    private func makeZone(_ engine: CKSyncEngine) {
+        engine.state.remove(pendingRecordZoneChanges: engine.state.pendingRecordZoneChanges)
         engine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: Self.zone))])
-        engine.state.add(pendingRecordZoneChanges: pending)
+    }
+
+    /// The zone is gone, but not because the reader wanted it so.
+    private func rebuild(_ engine: CKSyncEngine) {
+        memory.forget()
+        makeZone(engine)
+    }
+
+    /// The reader deleted everything from the iCloud settings: nothing queued may bring it back.
+    private func pause(_ engine: CKSyncEngine) {
+        memory.forget()
+        memory.isPaused = true
+        engine.state.remove(pendingDatabaseChanges: engine.state.pendingDatabaseChanges)
+        engine.state.remove(pendingRecordZoneChanges: engine.state.pendingRecordZoneChanges)
     }
 
     private func settle(_ changes: CKSyncEngine.Event.SentRecordZoneChanges, _ engine: CKSyncEngine) {
         // Only these can go again at once: anything else would fail the same way, over and over.
-        var again = Set(changes.savedRecords.map(\.recordID)).union(changes.deletedRecordIDs)
-        sent(changes.savedRecords, deleted: changes.deletedRecordIDs)
+        var again = Set(changes.savedRecords.map(\.recordID))
+        sent(changes.savedRecords)
         isFull = changes.failedRecordSaves.contains { $0.error.code == .quotaExceeded }
         var isZoneGone = false
         for failure in changes.failedRecordSaves {
@@ -285,15 +310,11 @@ extension Cloud: CKSyncEngineDelegate {
                 forget(id)
                 again.insert(id)
             case .zoneNotFound: isZoneGone = true
-            case .userDeletedZone:
-                memory.forget()
-                memory.isPaused = true
+            case .userDeletedZone: pause(engine)
             default: NSLog("iCloud record not saved: %@", "\(failure.error.code)")
             }
         }
-        for (id, error) in changes.failedRecordDeletes where error.code == .unknownItem { forget(id) }
-        if isZoneGone {
-            memory.forget()
+        if isZoneGone, !memory.isPaused {
             rebuild(engine)
         } else {
             engine.state.add(pendingRecordZoneChanges: pending.filter {
