@@ -6,8 +6,9 @@ extension NSAttributedString.Key {
 }
 
 nonisolated enum BookText {
-    static let ink = UIColor(red: 0.17, green: 0.13, blue: 0.10, alpha: 1)
-    static let accent = UIColor(red: 0.58, green: 0.25, blue: 0.17, alpha: 1)
+    @MainActor static var ink: UIColor { Look.now.paper.ink }
+    @MainActor static var accent: UIColor { Look.now.paper.accent }
+    @MainActor static var shade: UIColor { Look.now.paper.shade }
 
     /// Chapters of verses. A verse this edition leaves out is empty.
     static func verses(_ book: Book, _ version: Version) -> [[String]] {
@@ -16,8 +17,8 @@ nonisolated enum BookText {
         return try! JSONDecoder().decode([[String]].self, from: Data(contentsOf: url))
     }
 
-    static func load(_ book: Book, _ version: Version, size: CGFloat = 18) -> NSAttributedString {
-        compose(name: book.name, chapters: verses(book, version), size: size, marksAddedWords: version == .diodati)
+    static func load(_ book: Book, _ version: Version, size: CGFloat = 18, look: Look = Look()) -> NSAttributedString {
+        compose(name: book.name, chapters: verses(book, version), size: size, marksAddedWords: version == .diodati, look: look)
     }
 
     /// How many characters into its verse a word is, counting the number of the verse or of the chapter.
@@ -40,11 +41,12 @@ nonisolated enum BookText {
         }.filter { !$0.text.isEmpty }
     }
 
-    static func compose(name: String, chapters: [[String]], size: CGFloat, marksAddedWords: Bool = false) -> NSAttributedString {
-        let font = UIFont(name: "IowanOldStyle-Roman", size: size) ?? .systemFont(ofSize: size)
-        let italic = UIFont(name: "IowanOldStyle-Italic", size: size) ?? .italicSystemFont(ofSize: size)
-        let display = UIFont(name: "IowanOldStyle-Roman", size: size * 2) ?? font
-        let numeral = UIFont(name: "IowanOldStyle-Bold", size: size * 0.6) ?? font
+    static func compose(name: String, chapters: [[String]], size: CGFloat, marksAddedWords: Bool = false, look: Look = Look()) -> NSAttributedString {
+        let face = look.typeface, ink = look.paper.ink, accent = look.paper.accent
+        let font = UIFont(name: face.roman, size: size) ?? .systemFont(ofSize: size)
+        let italic = UIFont(name: face.italic, size: size) ?? .italicSystemFont(ofSize: size)
+        let display = font.withSize(size * 2)
+        let numeral = UIFont(name: face.bold, size: size * 0.6) ?? font
 
         let title = NSMutableParagraphStyle()
         title.alignment = .center
@@ -56,7 +58,7 @@ nonisolated enum BookText {
         let body = NSMutableParagraphStyle()
         body.alignment = .justified
         body.hyphenationFactor = 1
-        body.lineSpacing = size * 0.3
+        body.lineSpacing = size * look.leading.space
 
         let out = NSMutableAttributedString(
             string: name + "\n", attributes: [.font: display, .foregroundColor: ink, .paragraphStyle: title])

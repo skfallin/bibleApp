@@ -14,6 +14,7 @@ final class BookView: MTKView {
     private let pen: Pen
     private var version: Version
     private var textSize: Double
+    private var look: Look
     private var books: [Book]
     private let renderer = FoldRenderer()
     private var metrics: PageMetrics?
@@ -30,6 +31,9 @@ final class BookView: MTKView {
     private(set) var page = PageID(book: 0, page: 0)
     /// Survives repagination, unlike the page number.
     private var anchor: Place
+    /// What was being read, for when the text is cut into other pages: the middle of the open ones, or the place that was asked for.
+    /// With the version it belongs to, so going back to that one leads back to the same page.
+    private var focus: (place: Place, version: Version)
     private(set) var turn: PageTurn?
     private var link: CADisplayLink?
     private var lastTick: CFTimeInterval = 0
@@ -45,6 +49,14 @@ final class BookView: MTKView {
     private var pan: (touch: UITouch, from: Zoom)?
     private var stroke: Stroke?
     private let wet = CAShapeLayer()
+    /// A finger that has not moved yet, and the verse it ends up holding.
+    private var holding: DispatchWorkItem?
+    private var held: Stop?
+    private let tint = CAShapeLayer()
+    private lazy var menu = UIEditMenuInteraction(delegate: self)
+    private var stop: Stop?
+    /// The closeness chosen in the settings.
+    private var closeness: Double
     private let tap = UIImpactFeedbackGenerator(style: .soft)
     /// Fingers of the hand that writes: they do nothing until they lift.
     private var resting: Set<UITouch> = []
@@ -57,12 +69,18 @@ final class BookView: MTKView {
         shown = marks.all
         version = reader.version
         textSize = reader.size
+        look = reader.look
+        stop = reader.stop
+        closeness = reader.zoom
         books = reader.version.books
         anchor = reader.place
+        focus = (reader.place, reader.version)
         super.init(frame: .zero, device: renderer.device)
         renderer.prepare(self)
         isMultipleTouchEnabled = true
+        layer.addSublayer(tint)
         layer.addSublayer(wet)
+        addInteraction(menu)
         isAccessibilityElement = true
         accessibilityTraits = [.staticText, .causesPageTurn]
         // iOS photographs the app on its way out and shows that picture on return: never leave a sheet in mid-air.
@@ -95,8 +113,10 @@ final class BookView: MTKView {
         guard metrics != self.metrics else { return }
         settle()
         textures = [:]
+        let asked = wasAsked
         self.metrics = metrics
         openAnchor()
+        if !asked || anchor == firstPlace { focus = (middle, version) }
         #if DEBUG
         applyDebugPose()
         #endif
@@ -110,46 +130,90 @@ final class BookView: MTKView {
     /// Follows the reader after a choice made outside the book. Large books take a moment, so the old page stays until then.
     func follow() {
         show(marks: visibleMarks)
+        if stop != reader.stop { showStop() }
+        if closeness != reader.zoom {
+            closeness = reader.zoom
+            if turn == nil, pinch == nil, pan == nil { rest(at: closeness) }
+        }
         // Also when the choice went back to what the page shows.
         opening?.cancel()
         let jumped = reader.place != anchor
-        guard let metrics, jumped || reader.version != version || reader.size != textSize else { return }
-        let (version, size, place) = (reader.version, reader.size, reader.place)
-        let restyled = version != self.version || size != textSize
+        guard let metrics, jumped || reader.version != version || reader.size != textSize || reader.look != look else { return }
+        let (version, size, look, place) = (reader.version, reader.size, reader.look, reader.place)
+        let restyled = version != self.version || size != textSize || look != self.look
         let books = version.books
         let index = books.firstIndex { $0.code == place.book } ?? 0
         let ready = restyled ? nil : layouts[metrics]?[index]
         opening = Task {
-            let layout = if let ready { ready } else { await Self.paginate(books[index], version, size, metrics) }
+            let layout = if let ready { ready } else { await Self.paginate(books[index], version, size, look, metrics) }
             guard !Task.isCancelled else { return }
             settle()
+            let asked = jumped || wasAsked
             if restyled {
                 preparing?.cancel()
                 preparing = nil
                 layouts = layouts.mapValues { _ in [:] }
                 textures = [:]
-                (self.version, textSize, self.books) = (version, size, books)
+                (self.version, textSize, self.look, self.books) = (version, size, look, books)
             }
             layouts[metrics, default: [:]][index] = layout
             // Pages turned while a new size was being prepared still count.
             if jumped {
                 anchor = place
+                focus = (place, version)
                 if reader.place != place { reader.place = place }
+            } else {
+                anchor = focus(in: version)
             }
-            fade { self.openAnchor() }
+            fade {
+                self.openAnchor()
+                guard !asked || self.anchor == self.firstPlace else { return self.keepPlace() }
+                self.anchor = self.firstPlace
+                self.keepPlace()
+                if jumped { self.focus = (self.middle, version) }
+            }
         }
     }
 
+    /// The first characters of the open pages.
+    private var firstPlace: Place { place(at: layout(page.book)?.firstCharacter(of: page.page) ?? 0) }
+
+    private var middle: Place {
+        guard let layout = layout(page.book) else { return anchor }
+        let start = layout.firstCharacter(of: page.page)
+        let end = NSMaxRange(layout.range(of: min(page.page + step, layout.pageCount) - 1))
+        // Between two verses there may be characters of neither.
+        return ((start + end) / 2..<end).lazy.map(place).first { $0.verse > 0 } ?? firstPlace
+    }
+
+    private func place(at character: Int) -> Place {
+        let (verse, offset) = layout(page.book)?.verse(at: character) ?? (0, 0)
+        return Place(book: books[page.book].code, verse: verse, offset: offset)
+    }
+
+    private func focus(in version: Version) -> Place {
+        var place = focus.place
+        if version != focus.version {
+            place.verse = Numbering.verse(place.verse, book: place.book, from: focus.version, to: version) ?? place.verse
+        }
+        return place
+    }
+
+    /// The book was opened on a verse, and no page has been turned since.
+    private var wasAsked: Bool { anchor == focus(in: version) }
+
+    private func keepPlace() { if reader.place != anchor { reader.place = anchor } }
+
     @concurrent nonisolated private static func paginate(
-        _ book: Book, _ version: Version, _ size: Double, _ metrics: PageMetrics) async -> BookLayout {
-        BookLayout(text: BookText.load(book, version, size: size), title: book.singular, metrics: metrics)
+        _ book: Book, _ version: Version, _ size: Double, _ look: Look, _ metrics: PageMetrics) async -> BookLayout {
+        BookLayout(text: BookText.load(book, version, size: size, look: look), title: book.singular, metrics: metrics, look: look)
     }
 
     private func layout(_ book: Int) -> BookLayout? {
         guard let metrics else { return nil }
         if let ready = layouts[metrics]?[book] { return ready }
         let layout = BookLayout(
-            text: BookText.load(books[book], version, size: textSize), title: books[book].singular, metrics: metrics)
+            text: BookText.load(books[book], version, size: textSize, look: look), title: books[book].singular, metrics: metrics, look: look)
         layouts[metrics, default: [:]][book] = layout
         return layout
     }
@@ -186,13 +250,14 @@ final class BookView: MTKView {
     private func show(_ target: PageID, keepingAnchor: Bool = false) {
         guard let layout = layout(target.book) else { return }
         page = PageID(book: target.book, page: target.page - target.page % step)
-        zoom = Zoom()
+        zoom = Zoom(scale: closeness)
         rest = nil
         sharp = [:]
+        if held != nil { menu.dismissMenu() }
         if !keepingAnchor {
-            let (verse, offset) = layout.verse(at: layout.firstCharacter(of: page.page))
-            anchor = Place(book: books[page.book].code, verse: verse, offset: offset)
-            if reader.place != anchor { reader.place = anchor }
+            anchor = firstPlace
+            focus = (middle, version)
+            keepPlace()
         }
         accessibilityLabel = (page.page..<page.page + step).map(layout.text(of:)).joined(separator: "\n")
         tellMarks()
@@ -211,9 +276,9 @@ final class BookView: MTKView {
         let wanted = missing.map { (metrics, $0) }
             + layouts.filter { $0.value[page.book] == nil }.map { ($0.key, page.book) }
         if preparing == nil, let (metrics, next) = wanted.first {
-            let (book, version, size) = (books[next], version, textSize)
+            let (book, version, size, look) = (books[next], version, textSize, look)
             preparing = Task {
-                let layout = await Self.paginate(book, version, size, metrics)
+                let layout = await Self.paginate(book, version, size, look, metrics)
                 guard !Task.isCancelled else { return }
                 preparing = nil
                 layouts[metrics, default: [:]][next] = layout
@@ -227,6 +292,7 @@ final class BookView: MTKView {
         }.compactMap(neighbour)
         textures = textures.filter { around.contains($0.key) }
         for id in around { _ = texture(id) }
+        if rest == nil, pinch == nil { sharpen() }
     }
 
     private func fade(_ change: @escaping () -> Void) {
@@ -267,8 +333,12 @@ final class BookView: MTKView {
     private func paintMarks(on id: PageID, _ layout: BookLayout) {
         let code = books[id.book].code, width = layout.metrics.size.width
         let here = shown.filter { $0.book == code }
-        guard !here.isEmpty else { return }
+        let stop = stop.flatMap { $0.book == code ? $0.verse(in: version) : nil }
+        guard !here.isEmpty || stop != nil else { return }
         let words = layout.words(on: id.page)
+        let margin = layout.metrics.isLeft(id.page) ? layout.metrics.outer : layout.metrics.inner
+        let ribbon = words.first { $0.spot == Spot(verse: stop ?? -1, word: 0) }
+        if let ribbon { MarkDrawing.paintRibbon(beside: ribbon, margin: margin, on: look.paper) }
         guard let first = words.first?.spot, let last = words.last?.spot else { return }
         let own = here.filter { $0.version == version && $0.start <= last && first <= $0.end }
         let verses = words.map(\.spot.verse).reduce(into: [Int]()) { if $0.last != $1 { $0.append($1) } }
@@ -276,14 +346,13 @@ final class BookView: MTKView {
             .reduce([]) { Recognition.adding($1, to: $0, words: words) }
         // Felt tip goes under the ink.
         for felt in [true, false] {
-            for mark in echoes where (mark.shape == .highlight) == felt { MarkDrawing.paint(mark, words: words, width: width, echo: true) }
-            for mark in own where (mark.shape == .highlight) == felt { MarkDrawing.paint(mark, words: words, width: width) }
+            for mark in echoes where (mark.shape == .highlight) == felt { MarkDrawing.paint(mark, words: words, width: width, echo: true, on: look.paper) }
+            for mark in own where (mark.shape == .highlight) == felt { MarkDrawing.paint(mark, words: words, width: width, on: look.paper) }
         }
-        let margin = layout.metrics.isLeft(id.page) ? layout.metrics.outer : layout.metrics.inner
         let begun = Dictionary(grouping: echoes) { echo in words.firstIndex { $0.spot >= echo.start } ?? 0 }
         for (i, marks) in begun {
             let versions = Version.allCases.filter { version in marks.contains { $0.version == version } }
-            MarkDrawing.paintOrigins(versions, beside: words[i], margin: margin)
+            MarkDrawing.paintOrigins(versions, beside: words[i], margin: margin, under: words[i].baseline == ribbon?.baseline, on: look.paper)
         }
     }
 
@@ -299,12 +368,21 @@ final class BookView: MTKView {
         let end = NSMaxRange(layout.range(of: min(page.page + step, layout.pageCount) - 1)) - 1
         let first = layout.verse(at: layout.firstCharacter(of: page.page)).verse, last = layout.verse(at: max(end, 0)).verse
         let verses = Set(spots.map(\.verse)).sorted()
-        accessibilityValue = shown.filter { $0.book == books[page.book].code }.compactMap { mark in
+        let code = books[page.book].code, stopped = stop.flatMap { $0.book == code ? $0.verse(in: version) : nil }
+        accessibilityCustomActions = verses.filter(begun.contains).map { verse in
+            UIAccessibilityCustomAction(name: "\(verse == stopped ? "Togli il segno da" : "Segna qui:") \(verse.reference(to: verse))") { [weak self] _ in
+                guard let self else { return false }
+                reader.stop = verse == stopped ? nil : Stop(version: version, book: code, verse: verse)
+                return true
+            }
+        }
+        let ribbon = stopped.flatMap { begun.contains($0) ? ["Sei arrivato a \($0.reference(to: $0))"] : nil } ?? []
+        accessibilityValue = (ribbon + shown.filter { $0.book == books[page.book].code }.compactMap { mark in
             if mark.version == version {
                 return mark.start.verse <= last && first <= mark.end.verse ? "\(mark.kind) \(mark.verses)" : nil
             }
             return mark.echo(on: verses, in: version).map { "\(mark.kind) \($0.verses) in \(mark.version.name)" }
-        }.joined(separator: ", ")
+        }).joined(separator: ", ")
     }
 
     /// Redraws only the pages where something changed.
@@ -331,6 +409,59 @@ final class BookView: MTKView {
             if sharp[id] != nil { sharp[id] = render(id, scale: contentScaleFactor * 2) }
         }
         setNeedsDisplay()
+    }
+
+    private func showStop() {
+        stop = reader.stop
+        tellMarks()
+        textures = [:]
+        for id in sharp.keys { sharp[id] = render(id, scale: contentScaleFactor * 2) }
+        setNeedsDisplay()
+    }
+
+    // MARK: Holding a verse
+
+    /// A verse is marked in two steps, so that a thumb resting on the page never does it.
+    private func startHolding(_ touch: UITouch) {
+        let item = DispatchWorkItem { [weak self] in self?.hold(touch) }
+        holding = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: item)
+    }
+
+    private func stopHolding() {
+        holding?.cancel()
+        holding = nil
+    }
+
+    private func hold(_ touch: UITouch) {
+        holding = nil
+        guard turn == nil, let metrics, touch == self.touch || touch == pan?.touch else { return }
+        let point = zoom.book(touchStart)
+        let right = metrics.spread && point.x >= metrics.size.width, left = right ? metrics.size.width : 0
+        guard let id = neighbour(right ? 1 : 0), let words = layout(id.book)?.words(on: id.page) else { return }
+        let p = CGPoint(x: point.x - left, y: point.y)
+        // Between the lines the closest one counts; the margins are for the thumbs.
+        guard let verse = words.filter({ $0.rect.insetBy(dx: -$0.size * 0.4, dy: -$0.size * 0.5).contains(p) })
+            .min(by: { abs($0.rect.midY - p.y) < abs($1.rect.midY - p.y) })?.spot.verse else { return }
+        // Until it lifts, this finger has done its part.
+        resting.insert(touch)
+        self.touch = nil
+        pan = nil
+        held = Stop(version: version, book: books[id.book].code, verse: verse)
+        let path = UIBezierPath()
+        for line in Dictionary(grouping: words.filter { $0.spot.verse == verse }, by: \.baseline).values {
+            let r = line.dropFirst().reduce(line[0].rect) { $0.union($1.rect) }.insetBy(dx: -4, dy: -3)
+            path.append(UIBezierPath(roundedRect: CGRect(
+                x: (r.minX + left - zoom.origin.x) * zoom.scale, y: (r.minY - zoom.origin.y) * zoom.scale,
+                width: r.width * zoom.scale, height: r.height * zoom.scale), cornerRadius: 5))
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        tint.path = path.cgPath
+        tint.fillColor = look.paper.accent.withAlphaComponent(0.2).cgColor
+        CATransaction.commit()
+        tap.impactOccurred()
+        menu.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: touchStart))
     }
 
     // MARK: Drawing
@@ -361,6 +492,7 @@ final class BookView: MTKView {
 
     /// Ends a turn at once, on the page it was heading for, and lets go of the finger.
     private func settle() {
+        stopHolding()
         touch = nil
         dropStroke()
         if pinch != nil || pan != nil { letGo() }
@@ -434,21 +566,36 @@ final class BookView: MTKView {
         target.origin.x -= velocity.x / zoom.scale * time
         target.origin.y -= velocity.y / zoom.scale * time
         rest = (target.rest(in: bounds.size), time)
+        // Closed again by hand, it stays so on the next pages too.
+        if rest?.target.isClose == false { forgetCloseness() }
+        startLink()
+    }
+
+    private func forgetCloseness() {
+        closeness = 1
+        if reader.zoom != 1 { reader.zoom = 1 }
+    }
+
+    private func rest(at scale: Double) {
+        rest = (Zoom(scale: scale, origin: zoom.origin).rest(in: bounds.size), 0.09)
         startLink()
     }
 
     private func arrive() {
         if let rest { zoom = rest.target }
         stopZoom()
-        if zoom.scale < 1.2 {
-            sharp = [:]
-        } else {
-            // Twice as fine: beyond that the eye no longer sees the difference, the memory does.
-            for id in (0..<step).compactMap(neighbour) where sharp[id] == nil {
-                sharp[id] = render(id, scale: contentScaleFactor * 2)
-            }
-        }
+        if zoom.scale < 1.2 { sharp = [:] }
+        sharpen()
         setNeedsDisplay()
+    }
+
+    private func sharpen() {
+        guard zoom.scale >= 1.2 else { return }
+        // Twice as fine: beyond that the eye no longer sees the difference, the memory does.
+        for id in (0..<step).compactMap(neighbour) where sharp[id] == nil {
+            sharp[id] = render(id, scale: contentScaleFactor * 2)
+            setNeedsDisplay()
+        }
     }
 
     // MARK: Pen
@@ -533,6 +680,7 @@ final class BookView: MTKView {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         // Hands closing the device keep touching the screen after the app has been told to leave.
         if let state = window?.windowScene?.activationState, state != .foregroundActive { return }
+        stopHolding()
         let present = event?.allTouches?.filter { $0.phase != .ended && $0.phase != .cancelled } ?? touches
         resting.formIntersection(present)
         if let pencil = touches.first(where: { $0.type == .pencil }) {
@@ -571,13 +719,14 @@ final class BookView: MTKView {
             pan = (first, zoom)
             touchStart = first.location(in: self)
             samples = [(first.timestamp, touchStart)]
+            startHolding(first)
             return
         }
         if rest != nil { arrive() }
         touch = first
         touchStart = first.location(in: self)
         samples = [(first.timestamp, touchStart)]
-        guard let turn else { return }
+        guard let turn else { return startHolding(first) }
         if turn.isLanding { finish(.turned) } else { self.turn?.regrab(at: book(touchStart)) }
     }
 
@@ -597,6 +746,7 @@ final class BookView: MTKView {
             guard touches.contains(pan.touch) else { return }
             let point = pan.touch.location(in: self)
             sample(pan.touch, point)
+            if hypot(point.x - touchStart.x, point.y - touchStart.y) > 6 { stopHolding() }
             zoom.hold(pan.from.book(touchStart), under: point, scale: pan.from.scale, in: bounds.size)
             return setNeedsDisplay()
         }
@@ -614,6 +764,7 @@ final class BookView: MTKView {
             return
         }
         let dx = point.x - touchStart.x
+        if hypot(dx, point.y - touchStart.y) > 6 { stopHolding() }
         guard abs(dx) > 6, !UIAccessibility.isReduceMotionEnabled else { return }
         begin(dx < 0 ? .forward : .backward, at: point)
     }
@@ -633,6 +784,7 @@ final class BookView: MTKView {
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { end(touches, cancelled: true) }
 
     private func end(_ touches: Set<UITouch>, cancelled: Bool) {
+        stopHolding()
         resting.subtract(touches)
         if let stroke, touches.contains(stroke.touch) {
             if stroke.isPencil { lastPencil = stroke.touch.timestamp }
@@ -654,6 +806,11 @@ final class BookView: MTKView {
 
     /// Dragged on from the edge of a page held close, the next one comes.
     private func endPan(_ touch: UITouch, from: Zoom, cancelled: Bool) {
+        if !cancelled, touch.tapCount == 2 {
+            pan = nil
+            forgetCloseness()
+            return rest(at: 1)
+        }
         let point = touch.location(in: self), dx = point.x - touchStart.x
         let atStart = from.origin.x < 1, atEnd = from.origin.x > bounds.width - bounds.width / from.scale - 1
         if !cancelled, abs(dx) > 60, abs(dx) > abs(point.y - touchStart.y), dx < 0 ? atEnd : atStart {
@@ -676,4 +833,25 @@ final class BookView: MTKView {
         turn?.drag(to: book(CGPoint(x: v[2], y: v[3])))
     }
     #endif
+}
+
+extension BookView: UIEditMenuInteractionDelegate {
+    func editMenuInteraction(_ interaction: UIEditMenuInteraction, menuFor configuration: UIEditMenuConfiguration,
+                             suggestedActions: [UIMenuElement]) -> UIMenu? {
+        guard let held else { return nil }
+        let here = stop?.book == held.book && stop?.verse(in: held.version) == held.verse
+        return UIMenu(children: [UIAction(
+            title: here ? "Togli il segno" : "Segna qui", image: UIImage(systemName: here ? "bookmark.slash" : "bookmark")
+        ) { [reader] _ in reader.stop = here ? nil : held }])
+    }
+
+    func editMenuInteraction(_ interaction: UIEditMenuInteraction, targetRectFor configuration: UIEditMenuConfiguration) -> CGRect {
+        tint.path?.boundingBox ?? .null
+    }
+
+    func editMenuInteraction(_ interaction: UIEditMenuInteraction, willDismissMenuFor configuration: UIEditMenuConfiguration,
+                             animator: UIEditMenuInteractionAnimating) {
+        held = nil
+        tint.path = nil
+    }
 }

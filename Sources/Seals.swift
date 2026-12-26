@@ -208,6 +208,6 @@ struct NoticeBanner: View {
         .padding(.vertical, 12)
         .background(card, in: .rect(cornerRadius: 22, style: .continuous))
         .overlay { RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color(BookText.ink).opacity(0.12)) }
-        .shadow(color: Color(BookText.ink).opacity(0.2), radius: 14, y: 5)
+        .shadow(color: Color(BookText.shade).opacity(0.2), radius: 14, y: 5)
     }
 }

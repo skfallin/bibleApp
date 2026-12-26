@@ -12,6 +12,7 @@ struct PenBar: View {
             tool(.pen, "pencil.tip", "Penna")
             tool(.highlighter, "highlighter", "Evidenziatore")
             tool(.eraser, "eraser", "Gomma")
+                .padding(.trailing, 4)
             ForEach(Ink.allCases, id: \.self, content: dot)
             item("arrow.uturn.backward", "Annulla") { marks.undo() }
                 .disabled(!marks.canUndo)
@@ -24,13 +25,42 @@ struct PenBar: View {
         .padding(.horizontal, 6)
         .background(card, in: .capsule)
         .overlay { Capsule().strokeBorder(Color(BookText.ink).opacity(0.14)) }
-        .shadow(color: Color(BookText.ink).opacity(0.18), radius: 8, y: 3)
+        .shadow(color: Color(BookText.shade).opacity(0.18), radius: 8, y: 3)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Strumenti della penna")
     }
 
+    /// Each with its name and what it leaves on the paper: a thin line of ink, or a wide stripe of felt.
     private func tool(_ tool: Tool, _ symbol: String, _ name: String) -> some View {
-        item(symbol, name, selected: pen.tool == tool) { pen.tool = tool }
+        let selected = pen.tool == tool
+        return Button { pen.tool = tool } label: {
+            VStack(spacing: 2) {
+                Image(systemName: symbol).font(.system(size: 15, weight: .semibold)).frame(height: 18)
+                    .background(alignment: .bottom) {
+                        if tool == .highlighter { sample(pen.ink(of: tool).felt, 9) }
+                    }
+                    .overlay(alignment: .bottom) {
+                        if tool == .pen { sample(pen.ink(of: tool).colour, 2).offset(y: 1) }
+                    }
+                Text(tool == .highlighter ? "Evidenzia" : name)
+                    .font(.system(size: 10, weight: selected ? .bold : .medium))
+            }
+            .foregroundStyle(Color(BookText.ink))
+            .padding(.horizontal, 4)
+            .frame(minWidth: 42, minHeight: 42)
+            .background(Color(BookText.ink).opacity(selected ? 0.13 : 0), in: .rect(cornerRadius: 14))
+            .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Color(BookText.ink), lineWidth: 1.5).opacity(selected ? 1 : 0) }
+        }
+        .buttonStyle(BarButton(most: 80))
+        // The colours give way first: a name cut short tells the two apart no better than an icon.
+        .fixedSize(horizontal: true, vertical: false)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityShowsLargeContentViewer { Image(systemName: symbol); Text(name) }
+    }
+
+    private func sample(_ colour: UIColor, _ height: CGFloat) -> some View {
+        Capsule().fill(Color(colour)).frame(width: 28, height: height)
     }
 
     private func item(_ symbol: String, _ name: String, selected: Bool = false, action: @escaping () -> Void) -> some View {
@@ -69,6 +99,7 @@ struct PenBar: View {
 }
 
 private struct BarButton: ButtonStyle {
+    var most: CGFloat = 44
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
@@ -76,7 +107,7 @@ private struct BarButton: ButtonStyle {
             .opacity(isEnabled ? 1 : 0.3)
             .scaleEffect(configuration.isPressed ? 0.9 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-            .frame(minWidth: 26, maxWidth: 44, minHeight: 46)
+            .frame(minWidth: 26, maxWidth: most, minHeight: 50)
             .contentShape(.rect)
     }
 }
@@ -84,7 +115,7 @@ private struct BarButton: ButtonStyle {
 private extension Ink {
     var name: String {
         switch self {
-        case .black: "Nero"
+        case .black: Look.now.paper.isDark ? "Bianco" : "Nero"
         case .red: "Rosso"
         case .blue: "Blu"
         case .green: "Verde"

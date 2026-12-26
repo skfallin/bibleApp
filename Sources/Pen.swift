@@ -9,9 +9,10 @@ import UIKit
     private var inks: [Tool: Ink] = [.pen: .red, .highlighter: .yellow]
     /// The colour of the tool in hand; the eraser has none and shows the pen's.
     var ink: Ink {
-        get { inks[tool] ?? inks[.pen]! }
+        get { ink(of: tool) }
         set { inks[tool] = newValue }
     }
+    func ink(of tool: Tool) -> Ink { inks[tool] ?? inks[.pen]! }
     /// Only Apple Pencil draws and fingers keep turning the pages.
     var pencilOnly: Bool {
         didSet {

@@ -127,7 +127,7 @@ struct IndexPanel: View {
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-                .foregroundStyle(current ? Color.white : Color(BookText.ink))
+                .foregroundStyle(current ? card : Color(BookText.ink))
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(Color(current ? BookText.accent : BookText.ink).opacity(current ? 1 : 0.06), in: .rect(cornerRadius: 12))
         }

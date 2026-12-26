@@ -50,7 +50,7 @@ struct BookmarkPanel: View {
             .frame(minHeight: 44)
             .padding(.horizontal, 20)
             .padding(.top, 10)
-            if writing == nil, !scrolls { pageRow }
+            if writing == nil, !scrolls { stopRow; pageRow }
             line
             if marks.all.isEmpty {
                 ViewThatFits(in: .vertical) {
@@ -82,6 +82,37 @@ struct BookmarkPanel: View {
 
     // MARK: The open pages
 
+    /// Back to where the reading stopped.
+    @ViewBuilder private var stopRow: some View {
+        if let stop = reader.stop, let book = Self.books.first(where: { $0.code == stop.book }) {
+            let verse = stop.verse(in: reader.version) ?? stop.verse
+            Button {
+                reader.open(stop)
+                close()
+            } label: {
+                HStack(spacing: 14) {
+                    Image(systemName: "arrow.turn.down.right")
+                        .font(.system(size: 19))
+                        .frame(width: 22)
+                        .foregroundStyle(Color(BookText.accent))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Riprendi da qui").font(iowan(18)).foregroundStyle(Color(BookText.ink))
+                        Text("\(book.singular) \(verse.reference(to: verse))")
+                            .font(iowan(15))
+                            .foregroundStyle(Color(BookText.ink).opacity(0.7))
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.vertical, 8)
+                .frame(minHeight: 52)
+                .contentShape(.rect)
+            }
+            .buttonStyle(PressedRow())
+            .accessibilityElement(children: .combine)
+            .padding(.horizontal, 20)
+        }
+    }
+
     @ViewBuilder private var pageRow: some View {
         if let visible = reader.visible, let book = Self.books.first(where: { $0.code == reader.place.book }) {
             let saved = marks.savedPages(reader), noted = saved.first { $0.note != nil }
@@ -98,6 +129,7 @@ struct BookmarkPanel: View {
                 HStack(spacing: 14) {
                     Image(systemName: saved.isEmpty ? "bookmark" : "bookmark.fill")
                         .font(.system(size: 19))
+                        .frame(width: 22)
                         .foregroundStyle(Color(BookText.accent))
                         .contentTransition(.symbolEffect(.replace))
                     VStack(alignment: .leading, spacing: 1) {
@@ -151,7 +183,7 @@ struct BookmarkPanel: View {
 
     private var empty: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if scrolls { pageRow.padding(.horizontal, -20) }
+            if scrolls { Group { stopRow; pageRow }.padding(.horizontal, -20) }
             Text("Ancora nessun passo").font(iowan(19)).foregroundStyle(Color(BookText.ink))
             Text("Quello che segni con la penna e le pagine che salvi si ritrovano qui. Accanto a ogni passo puoi scrivere una nota.")
                 .font(iowan(16))
@@ -181,7 +213,7 @@ struct BookmarkPanel: View {
         return ScrollViewReader { scroll in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    if scrolls, writing == nil { pageRow }
+                    if scrolls, writing == nil { stopRow; pageRow }
                     ForEach(shelves) { shelf in
                         Text(shelf.book.name)
                             .font(iowan(20))

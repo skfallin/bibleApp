@@ -39,16 +39,18 @@ nonisolated private final class Hyphenation: NSObject, NSLayoutManagerDelegate {
 /// Splits a text into pages and draws them.
 /// Built away from the main thread, then only read on it.
 nonisolated final class BookLayout: @unchecked Sendable {
-    static let paper = UIColor(red: 0.955, green: 0.918, blue: 0.862, alpha: 1)
+    @MainActor static var paper: UIColor { Look.now.paper.page }
 
     let metrics: PageMetrics
     let title: String
+    let look: Look
     private let storage: NSTextStorage
     let manager = NSLayoutManager()
     private let hyphenation = Hyphenation()
     private var ranges: [NSRange] = []
 
-    init(text: NSAttributedString, title: String, metrics: PageMetrics) {
+    init(text: NSAttributedString, title: String, metrics: PageMetrics, look: Look = Look()) {
+        self.look = look
         self.metrics = metrics
         self.title = title
         storage = NSTextStorage(attributedString: text)
@@ -111,7 +113,7 @@ nonisolated final class BookLayout: @unchecked Sendable {
                 defer { start = end + 1 }
                 guard end > start else { continue }
                 // The number of the verse or of the chapter.
-                if start == whole.location, storage.attribute(.foregroundColor, at: start, effectiveRange: nil) as? UIColor == BookText.accent { continue }
+                if start == whole.location, storage.attribute(.foregroundColor, at: start, effectiveRange: nil) as? UIColor == look.paper.accent { continue }
                 defer { index += 1 }
                 let range = NSIntersectionRange(NSRange(location: start, length: end - start), ranges[page])
                 guard range.length > 0 else { continue }
@@ -140,7 +142,7 @@ nonisolated final class BookLayout: @unchecked Sendable {
 
     /// Draws into the current UIKit context. Pages past either end of the book are blank paper.
     func draw(page: Int) {
-        Self.paper.setFill()
+        look.paper.page.setFill()
         UIRectFill(CGRect(origin: .zero, size: metrics.size))
         guard ranges.indices.contains(page) else { return }
 
@@ -150,15 +152,15 @@ nonisolated final class BookLayout: @unchecked Sendable {
 
         let centre = x + metrics.textSize.width / 2
         let number = NSAttributedString(string: "\(page + 1)", attributes: [
-            .font: UIFont(name: "IowanOldStyle-Bold", size: 12) ?? .boldSystemFont(ofSize: 12),
-            .foregroundColor: BookText.ink])
+            .font: UIFont(name: look.typeface.bold, size: 12) ?? .boldSystemFont(ofSize: 12),
+            .foregroundColor: look.paper.ink])
         number.draw(at: CGPoint(x: centre - number.size().width / 2, y: metrics.size.height - metrics.bottom + 16))
 
         guard page > 0, let verse = storage.attribute(.verse, at: ranges[page].location, effectiveRange: nil) as? Int
         else { return }
         let header = NSAttributedString(string: "\(title) \(verse / 1000)", attributes: [
-            .font: UIFont(name: "IowanOldStyle-Italic", size: 13) ?? .italicSystemFont(ofSize: 13),
-            .foregroundColor: BookText.ink.withAlphaComponent(0.7)])
+            .font: UIFont(name: look.typeface.italic, size: 13) ?? .italicSystemFont(ofSize: 13),
+            .foregroundColor: look.paper.ink.withAlphaComponent(0.7)])
         header.draw(at: CGPoint(x: centre - header.size().width / 2, y: metrics.top - 28))
     }
 }

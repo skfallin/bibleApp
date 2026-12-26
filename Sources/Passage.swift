@@ -15,7 +15,7 @@ final class Passage {
 
     static func of(_ mark: Mark, width: CGFloat, size: CGFloat) -> Passage {
         // Drawing more next to a mark changes it without changing its name.
-        let key = "\(mark.id) \(mark.shape) \(mark.date.timeIntervalSince1970) \(mark.start) \(mark.end) \(width) \(size)" as NSString
+        let key = "\(mark.id) \(mark.shape) \(mark.date.timeIntervalSince1970) \(mark.start) \(mark.end) \(width) \(size) \(Look.now)" as NSString
         if let passage = made.object(forKey: key) { return passage }
         let passage = Passage(mark, width: width, size: size)
         let pixels = passage.image.size.width * passage.image.size.height * passage.image.scale * passage.image.scale
@@ -26,8 +26,9 @@ final class Passage {
     init(_ mark: Mark, width: CGFloat, size: CGFloat) {
         // Loops and felt tip reach a little past the words.
         let edge = size * 0.5
+        let look = Look.now
         let layout = BookLayout(text: Self.text(of: mark, size: size), title: "", metrics: PageMetrics(
-            size: CGSize(width: width, height: 100_000), spread: false, top: edge, bottom: 0, inner: edge, outer: edge))
+            size: CGSize(width: width, height: 100_000), spread: false, top: edge, bottom: 0, inner: edge, outer: edge), look: look)
         let manager = layout.manager, words = layout.words(on: 0)
         var lines: [(top: CGFloat, characters: NSRange)] = []
         if layout.pageCount > 0 {
@@ -61,7 +62,7 @@ final class Passage {
             let characters = NSUnionRange(lines[first].characters, lines[last].characters)
             manager.drawGlyphs(forGlyphRange: manager.glyphRange(forCharacterRange: characters, actualCharacterRange: nil),
                                at: CGPoint(x: edge, y: edge))
-            MarkDrawing.paint(mark, words: words, width: width)
+            MarkDrawing.paint(mark, words: words, width: width, on: look.paper)
             context.restoreGState()
             // Where the text goes on, the line fades.
             let ramp = CGGradient(colorsSpace: nil, colors: [UIColor(white: 0, alpha: 0.15).cgColor, UIColor.black.cgColor] as CFArray, locations: nil)!
@@ -90,7 +91,7 @@ final class Passage {
         let chapters = read!.verses.enumerated().map { c, verses in
             verses.enumerated().map { v, verse in shown.contains((c + 1) * 1000 + v + 1) ? verse : "" }
         }
-        let all = BookText.compose(name: "", chapters: chapters, size: size, marksAddedWords: mark.version == .diodati)
+        let all = BookText.compose(name: "", chapters: chapters, size: size, marksAddedWords: mark.version == .diodati, look: Look.now)
         let out = NSMutableAttributedString()
         all.enumerateAttribute(.verse, in: NSRange(location: 0, length: all.length)) { verse, range, _ in
             if let verse = verse as? Int, shown.contains(verse) { out.append(all.attributedSubstring(from: range)) }
@@ -101,7 +102,7 @@ final class Passage {
         }
         // Few words to a line: justified they would stand far apart.
         let ragged = NSMutableParagraphStyle()
-        ragged.lineSpacing = size * 0.3
+        ragged.lineSpacing = size * Look.now.leading.space
         out.addAttribute(.paragraphStyle, value: ragged, range: NSRange(location: 0, length: out.length))
         return out
     }

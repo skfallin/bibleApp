@@ -1,9 +1,21 @@
 import UIKit
 
 extension Ink {
-    nonisolated var colour: UIColor {
-        switch self {
-        case .black: BookText.ink
+    var colour: UIColor { colour(on: Look.now.paper) }
+    var felt: UIColor { felt(on: Look.now.paper) }
+
+    nonisolated func colour(on paper: Paper) -> UIColor {
+        if paper.isDark {
+            return switch self {
+            case .black: paper.ink
+            case .red: UIColor(red: 0.96, green: 0.45, blue: 0.39, alpha: 1)
+            case .blue: UIColor(red: 0.50, green: 0.71, blue: 0.99, alpha: 1)
+            case .green: UIColor(red: 0.47, green: 0.79, blue: 0.55, alpha: 1)
+            case .yellow: UIColor(red: 0.96, green: 0.77, blue: 0.30, alpha: 1)
+            }
+        }
+        return switch self {
+        case .black: paper.ink
         case .red: UIColor(red: 0.74, green: 0.18, blue: 0.13, alpha: 1)
         case .blue: UIColor(red: 0.12, green: 0.31, blue: 0.62, alpha: 1)
         case .green: UIColor(red: 0.16, green: 0.46, blue: 0.29, alpha: 1)
@@ -12,8 +24,18 @@ extension Ink {
     }
 
     /// Laid over the print like felt tip: the letters stay dark.
-    nonisolated var felt: UIColor {
-        switch self {
+    nonisolated func felt(on paper: Paper) -> UIColor {
+        if paper.isDark {
+            // Under light letters the felt has to be dark.
+            return switch self {
+            case .black: UIColor(white: 0.30, alpha: 1)
+            case .red: UIColor(red: 0.45, green: 0.15, blue: 0.12, alpha: 1)
+            case .blue: UIColor(red: 0.11, green: 0.26, blue: 0.47, alpha: 1)
+            case .green: UIColor(red: 0.10, green: 0.33, blue: 0.17, alpha: 1)
+            case .yellow: UIColor(red: 0.40, green: 0.31, blue: 0.04, alpha: 1)
+            }
+        }
+        return switch self {
         case .black: UIColor(white: 0.80, alpha: 1)
         case .red: UIColor(red: 1, green: 0.74, blue: 0.68, alpha: 1)
         case .blue: UIColor(red: 0.70, green: 0.84, blue: 1, alpha: 1)
@@ -83,17 +105,16 @@ nonisolated enum MarkDrawing {
     }
 
     /// An echo is a mark made in another version: a paler felt tip, or a dashed line.
-    static func paint(_ mark: Mark, words: [Word], width: CGFloat, echo: Bool = false) {
+    static func paint(_ mark: Mark, words: [Word], width: CGFloat, echo: Bool = false, on paper: Paper = .ivory) {
         let path = path(mark, words: words, width: width)
         guard !path.isEmpty, let size = words.first?.size, let context = UIGraphicsGetCurrentContext() else { return }
         if mark.shape == .highlight {
             context.saveGState()
-            context.setBlendMode(.multiply)
-            mark.ink.felt.setFill()
-            path.fill(with: .multiply, alpha: echo ? 0.55 : 1)
+            mark.ink.felt(on: paper).setFill()
+            path.fill(with: paper.isDark ? .screen : .multiply, alpha: echo ? 0.55 : 1)
             context.restoreGState()
         } else {
-            mark.ink.colour.setStroke()
+            mark.ink.colour(on: paper).setStroke()
             path.lineWidth = size * lineWidth
             path.lineCapStyle = .round
             path.lineJoinStyle = .round
@@ -103,14 +124,28 @@ nonisolated enum MarkDrawing {
     }
 
     /// Where the marks beside this line were made, on the left of the text: the buttons cover the right.
-    static func paintOrigins(_ versions: [Version], beside word: Word, margin: CGFloat) {
+    static func paintOrigins(_ versions: [Version], beside word: Word, margin: CGFloat, under ribbon: Bool = false, on paper: Paper = .ivory) {
         let font = UIFont(name: "IowanOldStyle-Italic", size: 9.5) ?? .italicSystemFont(ofSize: 9)
         for (i, version) in versions.enumerated() {
             let text = NSAttributedString(string: version.short, attributes: [
-                .font: font, .foregroundColor: Ink.black.colour.withAlphaComponent(0.75),
+                .font: font, .foregroundColor: paper.ink.withAlphaComponent(0.75),
             ])
-            text.draw(at: CGPoint(x: margin - 5 - text.size().width, y: word.baseline - font.ascender + CGFloat(i) * font.lineHeight))
+            text.draw(at: CGPoint(x: margin - 5 - text.size().width, y: word.baseline - font.ascender + CGFloat(i) * font.lineHeight + (ribbon ? word.size : 0)))
         }
+    }
+
+    /// Where the reading stopped: a ribbon in the margin, beside the first line of the verse.
+    static func paintRibbon(beside word: Word, margin: CGFloat, on paper: Paper) {
+        let width: CGFloat = 9, height = word.size * 1.25, x = margin - 7 - width, y = word.baseline - word.size * 0.85
+        let path = UIBezierPath()
+        path.move(to: CGPoint(x: x, y: y))
+        path.addLine(to: CGPoint(x: x + width, y: y))
+        path.addLine(to: CGPoint(x: x + width, y: y + height))
+        path.addLine(to: CGPoint(x: x + width / 2, y: y + height - width * 0.45))
+        path.addLine(to: CGPoint(x: x, y: y + height))
+        path.close()
+        paper.accent.setFill()
+        path.fill()
     }
 
     static func touches(_ mark: Mark, _ p: CGPoint, words: [Word], width: CGFloat, reach: CGFloat = 9) -> Bool {
