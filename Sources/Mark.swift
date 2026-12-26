@@ -14,9 +14,9 @@ nonisolated enum Ink: String, Codable, CaseIterable, Sendable {
     case black, red, blue, green, yellow
 }
 
-/// Something drawn on the words of one version.
+/// Something drawn on the words of one version, a page of it kept whole, or a note whose drawing was erased.
 nonisolated struct Mark: Codable, Identifiable, Equatable, Sendable {
-    enum Shape: String, Codable, Sendable { case underline, circle, highlight, free }
+    enum Shape: String, Codable, Sendable { case underline, circle, highlight, free, page, note }
 
     var id = UUID()
     var version: Version
@@ -28,6 +28,7 @@ nonisolated struct Mark: Codable, Identifiable, Equatable, Sendable {
     /// Free drawings only: strokes measured in font sizes from the start of the first word's baseline.
     var strokes: [[CGPoint]] = []
     var date = Date()
+    var note: String?
 
     var kind: String {
         switch shape {
@@ -35,8 +36,12 @@ nonisolated struct Mark: Codable, Identifiable, Equatable, Sendable {
         case .circle: "Cerchiato"
         case .highlight: "Evidenziato"
         case .free: "Disegno"
+        case .page: "Pagina"
+        case .note: "Nota"
         }
     }
+    /// Leaves something on the paper.
+    var isDrawn: Bool { shape != .page && shape != .note }
     /// Chapter and verses, as in "14,26-27".
     var verses: String { start.verse.reference(to: end.verse) }
 }
@@ -55,6 +60,8 @@ nonisolated extension Int {
     private(set) var all: [Mark] = []
     /// What the marks were before each change, latest last.
     private var past: [[Mark]] = []
+    /// How many of the last changes took something out of the bookmark.
+    private(set) var removals = 0
     @ObservationIgnored private let file: URL
 
     var canUndo: Bool { !past.isEmpty }
@@ -75,17 +82,59 @@ nonisolated extension Int {
         guard marks != all else { return }
         past.append(all)
         all = marks
+        removals = 0
         save()
+    }
+
+    /// Takes them out of the bookmark, notes included.
+    func remove(_ ids: Set<Mark.ID>) {
+        let count = removals
+        change(to: all.filter { !ids.contains($0.id) })
+        removals = count + 1
+    }
+
+    /// Takes the drawing off the page. A note is not the eraser's to lose: it stays in the bookmark.
+    func erase(_ ids: Set<Mark.ID>) {
+        change(to: all.compactMap { mark in
+            guard ids.contains(mark.id) else { return mark }
+            guard mark.note != nil else { return nil }
+            var mark = mark
+            mark.shape = .note
+            mark.strokes = []
+            return mark
+        })
     }
 
     func undo() {
         guard let last = past.popLast() else { return }
         all = last
+        removals = max(0, removals - 1)
+        save()
+    }
+
+    /// Not a step to take back, and no step taken back loses it.
+    func write(_ note: String, on id: Mark.ID) {
+        let note = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        func noted(_ marks: [Mark]) -> [Mark] {
+            marks.map { mark in
+                guard mark.id == id else { return mark }
+                var mark = mark
+                mark.note = note.isEmpty ? nil : note
+                return mark
+            }
+        }
+        past = past.map(noted)
+        let new = noted(all)
+        guard new != all else { return }
+        all = new
         save()
     }
 
     /// The pen has been put down: what is written stays.
-    func forgetPast() { past = [] }
+    func forgetPast() {
+        past = []
+        removals = 0
+    }
 
     private func save() {
         do {

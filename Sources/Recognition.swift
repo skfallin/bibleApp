@@ -66,15 +66,20 @@ nonisolated enum Recognition {
             guard let i = order[a], let j = words.firstIndex(where: { $0.spot == b }) else { return false }
             return j == i + 1
         }
+        func absorb(_ old: Mark) -> Bool {
+            let notes = [old.note, new.note].compactMap { $0 }
+            new.note = notes.isEmpty ? nil : notes.joined(separator: "\n")
+            return true
+        }
         marks.removeAll { old in
             guard old.shape == new.shape, old.version == new.version, old.book == new.book else { return false }
-            if new.start <= old.start, old.end <= new.end { return true }
+            if new.start <= old.start, old.end <= new.end { return absorb(old) }
             guard new.shape != .circle, old.ink == new.ink else { return false }
             guard old.start <= new.end && new.start <= old.end || touch(old.end, new.start) || touch(new.end, old.start)
             else { return false }
             new.start = min(new.start, old.start)
             new.end = max(new.end, old.end)
-            return true
+            return absorb(old)
         }
         return marks + [new]
     }

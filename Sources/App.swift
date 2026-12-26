@@ -16,7 +16,7 @@ struct BibbiaApp: App {
 
 /// The book, its buttons in the margin and the card a button opens.
 private struct ReadingView: View {
-    private enum Panel { case text, index }
+    private enum Panel { case bookmark, text, index }
 
     let reader: Reader
     let marks: Marks
@@ -38,16 +38,22 @@ private struct ReadingView: View {
             ZStack(alignment: top ? .topTrailing : .bottomTrailing) {
                 Pages(reader: reader, marks: marks, pen: pen, covered: panel != nil)
                 Color(BookText.ink).opacity(panel == nil ? 0 : 0.12)
-                    .onTapGesture { show(nil) }
+                    .onTapGesture {
+                        // The first tap only puts the keyboard away.
+                        if isKeyboard(safe.bottom) {
+                            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                        } else { show(nil) }
+                    }
                     .allowsHitTesting(panel != nil)
                     .accessibilityHidden(true)
+                bookmark(in: size, column: column, bottom: safe.bottom)
                 card(in: size, column: column, top: top, bottom: safe.bottom)
                 // With no column for them, the bar takes the place of the buttons.
                 if column || !pen.isOn {
                     buttons(column: column)
                         .padding(.top, top ? max(clockBottom, 24) : 0)
                         .padding(.trailing, column ? 26 : 20)
-                        .padding(.bottom, max(safe.bottom, column ? 24 : 12))
+                        .padding(.bottom, max(isKeyboard(safe.bottom) ? 0 : safe.bottom, column ? 24 : 12))
                         .transition(.opacity)
                 }
                 if pen.isOn, panel == nil { penBar(in: size, column: column, bottom: safe.bottom) }
@@ -82,6 +88,10 @@ private struct ReadingView: View {
     private func buttons(column: Bool) -> some View {
         let layout = column ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
         return layout {
+            button(.bookmark, "Segnalibro") {
+                Image(systemName: marks.savedPages(reader).isEmpty ? "bookmark" : "bookmark.fill").font(.system(size: 17, weight: .semibold))
+            }
+            .accessibilityValue(marks.savedPages(reader).isEmpty ? "" : "Pagina salvata")
             button(.text, "Testo e versione") { Text("Aa").font(.system(size: 17, weight: .semibold)) }
             Button {
                 show(nil)
@@ -103,6 +113,31 @@ private struct ReadingView: View {
             .accessibilityShowsLargeContentViewer { icon(); Text(name) }
     }
 
+    /// A card tucked between the pages: it slides out of the spine, or of the edge of a page on its own.
+    private func bookmark(in size: CGSize, column: Bool, bottom: CGFloat) -> some View {
+        let spread = BookView.isSpread(size)
+        let spine = spread ? size.width / 2 : 0
+        let width = min(size.width - spine - (column ? 90 : 24), 440)
+        return ZStack(alignment: .topLeading) {
+            if panel == .bookmark {
+                BookmarkPanel(reader: reader, marks: marks, width: width, spread: spread) { show(nil) }
+                    .frame(width: width)
+                    .modifier(Tucked())
+                    .accessibilityAction(.escape) { show(nil) }
+                    .padding(.top, column ? 24 : 84)
+                    .padding(.bottom, isKeyboard(bottom) ? bottom + 12 : column ? 24 : max(bottom, 12) + 56)
+                    // Room for the shadow, which slides away too.
+                    .padding(.trailing, 44)
+                    .transition(reduceMotion ? .opacity : .move(edge: .leading))
+            }
+        }
+        .frame(width: size.width - spine, height: size.height, alignment: .topLeading)
+        .clipped()
+    }
+
+    /// The buttons stay behind a keyboard, the only thing this tall at the bottom.
+    private func isKeyboard(_ bottom: CGFloat) -> Bool { bottom > 100 }
+
     @ViewBuilder private func card(in size: CGSize, column: Bool, top: Bool, bottom: CGFloat) -> some View {
         // Over the right page when there are two, clear of the buttons either way.
         let spread = BookView.isSpread(size)
@@ -119,7 +154,7 @@ private struct ReadingView: View {
                     .frame(width: min(width, 340))
                     .modifier(Card())
                     .transition(growing(from: top ? UnitPoint(x: 1, y: 0.1) : .bottomTrailing))
-            case nil:
+            case .bookmark, nil:
                 EmptyView()
             }
         }
@@ -176,6 +211,24 @@ private struct RoundButton: ButtonStyle {
             .contentShape(.circle)
             .scaleEffect(configuration.isPressed ? 0.93 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
+private struct Tucked: ViewModifier {
+    func body(content: Content) -> some View {
+        let shape = UnevenRoundedRectangle(bottomTrailingRadius: 14, topTrailingRadius: 14, style: .continuous)
+        content
+            .background(card)
+            // It bends into the fold like the page under it.
+            .overlay(alignment: .leading) {
+                LinearGradient(colors: [Color(BookText.ink).opacity(0.22), Color(BookText.ink).opacity(0.05), .clear], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: 18)
+                    .allowsHitTesting(false)
+            }
+            .clipShape(shape)
+            .overlay { shape.strokeBorder(Color(BookText.ink).opacity(0.12)) }
+            .shadow(color: Color(BookText.ink).opacity(0.22), radius: 14, x: 3, y: 6)
+            .accessibilityElement(children: .contain)
     }
 }
 

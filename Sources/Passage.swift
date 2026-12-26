@@ -1,0 +1,108 @@
+import UIKit
+
+/// The few lines around a mark, laid out like the book so that the mark falls on the same words.
+final class Passage {
+    let image: UIImage
+    /// What the lines say.
+    let text: String
+
+    private static let made = {
+        let cache = NSCache<NSString, Passage>()
+        cache.totalCostLimit = 40_000_000
+        return cache
+    }()
+    private static var read: (book: String, version: Version, verses: [[String]])?
+
+    static func of(_ mark: Mark, width: CGFloat, size: CGFloat) -> Passage {
+        // Drawing more next to a mark changes it without changing its name.
+        let key = "\(mark.id) \(mark.shape) \(mark.date.timeIntervalSince1970) \(mark.start) \(mark.end) \(width) \(size)" as NSString
+        if let passage = made.object(forKey: key) { return passage }
+        let passage = Passage(mark, width: width, size: size)
+        let pixels = passage.image.size.width * passage.image.size.height * passage.image.scale * passage.image.scale
+        made.setObject(passage, forKey: key, cost: Int(pixels) * 4)
+        return passage
+    }
+
+    init(_ mark: Mark, width: CGFloat, size: CGFloat) {
+        // Loops and felt tip reach a little past the words.
+        let edge = size * 0.5
+        let layout = BookLayout(text: Self.text(of: mark, size: size), title: "", metrics: PageMetrics(
+            size: CGSize(width: width, height: 100_000), spread: false, top: edge, bottom: 0, inner: edge, outer: edge))
+        let manager = layout.manager, words = layout.words(on: 0)
+        var lines: [(top: CGFloat, characters: NSRange)] = []
+        if layout.pageCount > 0 {
+            manager.enumerateLineFragments(forGlyphRange: manager.glyphRange(for: manager.textContainers[0])) { fragment, _, _, glyphs, _ in
+                lines.append((edge + fragment.minY + manager.location(forGlyphAt: glyphs.location).y - size * 0.74,
+                              manager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)))
+            }
+        }
+        guard !lines.isEmpty else {
+            image = UIImage()
+            text = ""
+            return
+        }
+
+        let box = mark.shape == .note
+            ? words.filter { mark.start <= $0.spot && $0.spot <= mark.end }.reduce(CGRect.null) { $0.union($1.rect) }
+            : MarkDrawing.path(mark, words: words, width: width).bounds
+        let touched = mark.shape == .page ? [] : lines.indices.filter { lines[$0].top < box.maxY && lines[$0].top + size > box.minY }
+        // A line before the mark and one after it.
+        let first = max(0, (touched.first ?? 0) - 1)
+        let last = min(lines.count - 1, max(first + 2, min((touched.last ?? 0) + 1, first + 4)))
+        // A wide loop on the first line needs room above it, one on the last below.
+        let around = mark.shape == .page ? CGRect(x: 0, y: lines[first].top, width: 0, height: 0) : box.insetBy(dx: 0, dy: -size * 0.2)
+        let top = min(lines[first].top - edge, max(around.minY, lines[first].top - size * 2))
+        let bottom = max(lines[last].top + size + edge, min(around.maxY, lines[last].top + size * 3))
+
+        image = UIGraphicsImageRenderer(size: CGSize(width: width, height: bottom - top)).image { renderer in
+            let context = renderer.cgContext
+            context.saveGState()
+            context.translateBy(x: 0, y: -top)
+            let characters = NSUnionRange(lines[first].characters, lines[last].characters)
+            manager.drawGlyphs(forGlyphRange: manager.glyphRange(forCharacterRange: characters, actualCharacterRange: nil),
+                               at: CGPoint(x: edge, y: edge))
+            MarkDrawing.paint(mark, words: words, width: width)
+            context.restoreGState()
+            // Where the text goes on, the line fades.
+            let ramp = CGGradient(colorsSpace: nil, colors: [UIColor(white: 0, alpha: 0.15).cgColor, UIColor.black.cgColor] as CFArray, locations: nil)!
+            context.setBlendMode(.destinationIn)
+            func fade(from: CGFloat, to: CGFloat) {
+                context.drawLinearGradient(ramp, start: CGPoint(x: 0, y: from), end: CGPoint(x: 0, y: to), options: .drawsAfterEndLocation)
+            }
+            if first > 0 { fade(from: 0, to: size * 2) }
+            if last < lines.count - 1 { fade(from: bottom - top, to: bottom - top - size * 2) }
+        }
+        text = (manager.textStorage!.string as NSString)
+            .substring(with: NSUnionRange(lines[first].characters, lines[last].characters))
+            .replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// The verses of a mark. The number of the chapter goes, being in the title of the row.
+    private static func text(of mark: Mark, size: CGFloat) -> NSAttributedString {
+        guard let book = mark.version.books.first(where: { $0.code == mark.book }) else { return NSAttributedString() }
+        if read?.book != mark.book || read?.version != mark.version {
+            read = (mark.book, mark.version, BookText.verses(book, mark.version))
+        }
+        // Of a page only the beginning shows.
+        let end = mark.shape == .page ? min(mark.end.verse, mark.start.verse + 5) : mark.end.verse
+        let shown = mark.start.verse...max(mark.start.verse, end)
+        let chapters = read!.verses.enumerated().map { c, verses in
+            verses.enumerated().map { v, verse in shown.contains((c + 1) * 1000 + v + 1) ? verse : "" }
+        }
+        let all = BookText.compose(name: "", chapters: chapters, size: size, marksAddedWords: mark.version == .diodati)
+        let out = NSMutableAttributedString()
+        all.enumerateAttribute(.verse, in: NSRange(location: 0, length: all.length)) { verse, range, _ in
+            if let verse = verse as? Int, shown.contains(verse) { out.append(all.attributedSubstring(from: range)) }
+        }
+        let heading = "\(mark.start.verse / 1000)\n"
+        if mark.start.verse % 1000 == 1, out.string.hasPrefix(heading) {
+            out.deleteCharacters(in: NSRange(location: 0, length: heading.utf16.count))
+        }
+        // Few words to a line: justified they would stand far apart.
+        let ragged = NSMutableParagraphStyle()
+        ragged.lineSpacing = size * 0.3
+        out.addAttribute(.paragraphStyle, value: ragged, range: NSRange(location: 0, length: out.length))
+        return out
+    }
+}

@@ -20,6 +20,17 @@ nonisolated enum BookText {
         compose(name: book.name, chapters: verses(book, version), size: size, marksAddedWords: version == .diodati)
     }
 
+    /// How many characters into its verse a word is, counting the number of the verse or of the chapter.
+    static func offset(of spot: Spot, in verses: [[String]], _ version: Version) -> Int {
+        let chapter = spot.verse / 1000, number = spot.verse % 1000
+        guard verses.indices.contains(chapter - 1), verses[chapter - 1].indices.contains(number - 1) else { return 0 }
+        let text = words(verses[chapter - 1][number - 1], marksAddedWords: version == .diodati).map(\.text).joined()
+        let before = number == 1 ? "\(chapter)\n" : "\(number)\u{202F}"
+        let words = text.split(whereSeparator: \.isWhitespace)
+        guard words.indices.contains(spot.word) else { return 0 }
+        return before.utf16.count + text[..<words[spot.word].startIndex].utf16.count
+    }
+
     /// Diodati puts the words he added for clarity in brackets; printed editions set them in italics.
     static func words(_ verse: String, marksAddedWords: Bool) -> [(text: String, added: Bool)] {
         guard marksAddedWords else { return [(verse, false)] }

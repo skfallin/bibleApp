@@ -333,6 +333,11 @@ final class BookView: MTKView {
     /// VoiceOver reads the marks after the text of the page.
     private func tellMarks() {
         guard let layout = layout(page.book) else { return }
+        // A verse carried over from the page before belongs to that one.
+        let begun = (page.page..<page.page + step).flatMap(layout.words(on:)).filter { $0.spot.word == 0 }.map(\.spot.verse)
+        let whole = layout.verse(at: layout.firstCharacter(of: page.page)).verse
+        let visible = (begun.min() ?? whole)...(begun.max() ?? whole)
+        if reader.visible != visible { reader.visible = visible }
         let end = NSMaxRange(layout.range(of: min(page.page + step, layout.pageCount) - 1)) - 1
         let first = layout.verse(at: layout.firstCharacter(of: page.page)).verse, last = layout.verse(at: max(end, 0)).verse
         accessibilityValue = shown.filter { $0.book == books[page.book].code }.compactMap { mark in
@@ -346,7 +351,13 @@ final class BookView: MTKView {
     }
 
     /// Redraws only the pages where something changed.
-    private func show(marks new: [Mark]) {
+    private func show(marks: [Mark]) {
+        // Notes and saved pages leave nothing on the paper.
+        let new = marks.filter(\.isDrawn).map { mark in
+            var mark = mark
+            mark.note = nil
+            return mark
+        }
         guard new != shown else { return }
         let changed = new.filter { !shown.contains($0) } + shown.filter { !new.contains($0) }
         shown = new
@@ -561,11 +572,10 @@ final class BookView: MTKView {
 
     private func finishStroke() {
         guard let stroke else { return }
-        let left = visibleMarks
         self.stroke = nil
         wet.dry()
         if pen.tool == .eraser {
-            marks.change(to: left)
+            marks.erase(stroke.erased)
         } else if let mark = Recognition.mark(
             stroke.points, tool: pen.tool, ink: pen.ink, words: stroke.words,
             version: version, book: books[stroke.page.book].code) {

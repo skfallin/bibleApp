@@ -20,6 +20,9 @@ import Foundation
         }
     }
 
+    /// First and last verse beginning on the open pages. The book says it as pages turn.
+    var visible: ClosedRange<Int>?
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         let version = defaults.string(forKey: "version").flatMap(Version.init) ?? .riveduta
@@ -29,6 +32,20 @@ import Foundation
         place = version.books.contains { $0.code == book }
             ? Place(book: book!, verse: defaults.integer(forKey: "verse"), offset: max(0, defaults.integer(forKey: "offset")))
             : Place(book: "JOH", verse: 1001)
+    }
+
+    /// Goes back to a mark, in the open version when it has the passage.
+    func open(_ mark: Mark) {
+        if mark.version != version {
+            if let here = Numbering.verse(mark.start.verse, book: mark.book, from: mark.version, to: version) {
+                place = Place(book: mark.book, verse: here)
+                return
+            }
+            version = mark.version
+        }
+        guard let book = version.books.first(where: { $0.code == mark.book }) else { return }
+        let offset = BookText.offset(of: mark.start, in: BookText.verses(book, version), version)
+        place = Place(book: mark.book, verse: mark.start.verse, offset: offset)
     }
 
     /// Where to land when the new version does not have the added book that was open.

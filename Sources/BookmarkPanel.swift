@@ -1,0 +1,327 @@
+import SwiftUI
+
+extension Marks {
+    /// The saved pages that begin on the open ones.
+    func savedPages(_ reader: Reader) -> [Mark] {
+        all.filter { mark in
+            mark.shape == .page && mark.version == reader.version && mark.book == reader.place.book
+                && reader.visible?.contains(mark.start.verse) == true
+        }
+    }
+}
+
+/// Every marked passage in the order of the Bible, each with its note.
+struct BookmarkPanel: View {
+    let reader: Reader
+    let marks: Marks
+    let width: CGFloat
+    /// Two pages are open.
+    let spread: Bool
+    let close: () -> Void
+    /// The passage to bring into view.
+    @State private var sought: Mark.ID?
+    @FocusState private var writing: Mark.ID?
+    @AccessibilityFocusState private var spoken: Spoken?
+    @ScaledMetric(relativeTo: .body) private var size: CGFloat = 16
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var type
+
+    private enum Spoken { case title, undo }
+
+    private static let books = Version.libera.books
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Segnalibro")
+                    .font(iowan(24, bold: true))
+                    .foregroundStyle(Color(BookText.ink))
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityFocused($spoken, equals: .title)
+                Spacer()
+                if writing != nil {
+                    Button { writing = nil } label: {
+                        Text("Fatto").font(.body.weight(.semibold)).frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+                    }
+                    .buttonStyle(PressedRow())
+                    .foregroundStyle(Color(BookText.accent))
+                }
+            }
+            .frame(minHeight: 44)
+            .padding(.horizontal, 20)
+            .padding(.top, 10)
+            if writing == nil, !scrolls { pageRow }
+            line
+            if marks.all.isEmpty {
+                ViewThatFits(in: .vertical) {
+                    empty
+                    ScrollView { empty }
+                }
+            } else { list }
+            if writing == nil, marks.removals > 0 { undoRow }
+        }
+        .task {
+            // VoiceOver finds the title once the card is there.
+            try? await Task.sleep(for: .milliseconds(400))
+            spoken = .title
+        }
+        .animation(motion, value: writing == nil)
+        .animation(motion, value: marks.removals > 0)
+        // Rows closing up are movement too.
+        .animation(reduceMotion ? nil : motion, value: marks.all.map(\.id))
+    }
+
+    /// Very large letters need the whole card: the first row scrolls away with the rest.
+    private var scrolls: Bool { type.isAccessibilitySize }
+
+    private var motion: Animation { reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.3, bounce: 0) }
+
+    private var line: some View {
+        Rectangle().fill(Color(BookText.ink).opacity(0.12)).frame(height: 1)
+    }
+
+    // MARK: The open pages
+
+    @ViewBuilder private var pageRow: some View {
+        if let visible = reader.visible, let book = Self.books.first(where: { $0.code == reader.place.book }) {
+            let saved = marks.savedPages(reader), noted = saved.first { $0.note != nil }
+            Button {
+                if saved.isEmpty {
+                    marks.change(to: marks.all + [Mark(
+                        version: reader.version, book: book.code, start: Spot(verse: visible.lowerBound, word: 0),
+                        end: Spot(verse: visible.upperBound, word: 0), shape: .page, ink: .black)])
+                } else if let noted {
+                    // One tap would lose what is written: the row with its note has the bin.
+                    sought = noted.id
+                } else { remove(saved) }
+            } label: {
+                HStack(spacing: 14) {
+                    Image(systemName: saved.isEmpty ? "bookmark" : "bookmark.fill")
+                        .font(.system(size: 19))
+                        .foregroundStyle(Color(BookText.accent))
+                        .contentTransition(.symbolEffect(.replace))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(saved.isEmpty ? (spread ? "Salva queste pagine" : "Salva questa pagina") : (spread ? "Pagine salvate" : "Pagina salvata"))
+                            .font(iowan(18))
+                            .foregroundStyle(Color(BookText.ink))
+                        Text("\(book.singular) \(visible.lowerBound.reference(to: visible.upperBound))"
+                            + (saved.isEmpty ? "" : noted == nil ? " · Togli" : " · Vai alla nota"))
+                            .font(iowan(15))
+                            .foregroundStyle(Color(BookText.ink).opacity(0.7))
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.vertical, 8)
+                .frame(minHeight: 52)
+                .contentShape(.rect)
+            }
+            .buttonStyle(PressedRow())
+            .accessibilityElement(children: .combine)
+            .padding(.horizontal, 20)
+            .padding(.bottom, 6)
+            .sensoryFeedback(.impact(weight: .light), trigger: saved.isEmpty) { _, isEmpty in !isEmpty }
+        }
+    }
+
+    private var undoRow: some View {
+        HStack {
+            Text(marks.removals == 1 ? "Tolto dal segnalibro" : "\(marks.removals) tolti dal segnalibro").foregroundStyle(Color(BookText.ink).opacity(0.7))
+            Spacer()
+            Button {
+                marks.undo()
+            } label: { Text("Annulla").fontWeight(.semibold).frame(minWidth: 44, minHeight: 44).contentShape(.rect) }
+                .buttonStyle(PressedRow())
+                .accessibilityLabel("Annulla, rimetti nel segnalibro")
+                .accessibilityFocused($spoken, equals: .undo)
+                .foregroundStyle(Color(BookText.accent))
+        }
+        .font(.subheadline)
+        .padding(.horizontal, 20)
+        .background(Color(BookText.ink).opacity(0.05))
+        .transition(.opacity)
+    }
+
+    private func remove(_ gone: [Mark]) {
+        marks.remove(Set(gone.map(\.id)))
+        AccessibilityNotification.Announcement("Tolto dal segnalibro. Annulla disponibile").post()
+        spoken = .undo
+    }
+
+    // MARK: The passages
+
+    private var empty: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if scrolls { pageRow.padding(.horizontal, -20) }
+            Text("Ancora nessun passo").font(iowan(19)).foregroundStyle(Color(BookText.ink))
+            Text("Quello che segni con la penna e le pagine che salvi si ritrovano qui. Accanto a ogni passo puoi scrivere una nota.")
+                .font(iowan(16))
+                .lineSpacing(3)
+                .foregroundStyle(Color(BookText.ink).opacity(0.7))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(20)
+        .padding(.bottom, 8)
+    }
+
+    private struct Shelf: Identifiable {
+        let book: Book
+        let marks: [Mark]
+        var id: String { book.code }
+    }
+
+    private var shelves: [Shelf] {
+        let byBook = Dictionary(grouping: marks.all, by: \.book)
+        return Self.books.compactMap { book in
+            byBook[book.code].map { Shelf(book: book, marks: $0.sorted { ($0.start, $0.date) < ($1.start, $1.date) }) }
+        }
+    }
+
+    private var list: some View {
+        let shelves = shelves
+        return ScrollViewReader { scroll in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if scrolls, writing == nil { pageRow }
+                    ForEach(shelves) { shelf in
+                        Text(shelf.book.name)
+                            .font(iowan(20))
+                            .foregroundStyle(Color(BookText.accent))
+                            .accessibilityAddTraits(.isHeader)
+                            .padding(.horizontal, 20)
+                            .padding(.top, 18)
+                        ForEach(shelf.marks) { mark in
+                            row(mark, shelf.book)
+                                .id(mark.id)
+                                // A note growing under the keyboard is followed.
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
+                                    if writing == mark.id { scroll.scrollTo(mark.id, anchor: .bottom) }
+                                }
+                                .transition(.opacity)
+                            if mark.id != shelf.marks.last?.id { line.padding(.horizontal, 20) }
+                        }
+                    }
+                }
+                .padding(.bottom, 16)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.interactively)
+            .onAppear {
+                // Where one is reading, not the start of the Bible.
+                guard !scrolls, let here = shelves.first(where: { $0.id == reader.place.book })?.marks else { return }
+                let verse = reader.visible?.lowerBound ?? reader.place.verse
+                if let near = here.first(where: { $0.start.verse >= verse }) ?? here.last {
+                    scroll.scrollTo(near.id, anchor: UnitPoint(x: 0, y: 0.25))
+                }
+            }
+            // The keyboard shortens the card: the line being written stays above it.
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
+                if let writing { scroll.scrollTo(writing, anchor: .bottom) }
+            }
+            .onChange(of: writing) { _, writing in
+                if let writing { withAnimation(reduceMotion ? nil : motion) { scroll.scrollTo(writing, anchor: .bottom) } }
+            }
+            .onChange(of: sought) {
+                guard let id = sought else { return }
+                withAnimation(reduceMotion ? nil : motion) { scroll.scrollTo(id, anchor: UnitPoint(x: 0, y: 0.25)) }
+                sought = nil
+            }
+        }
+    }
+
+    private func row(_ mark: Mark, _ book: Book) -> some View {
+        let passage = Passage.of(mark, width: width - 40 + size, size: size)
+        let elsewhere = mark.version == reader.version ? nil : mark.version.name
+        return VStack(alignment: .leading, spacing: 0) {
+            Button {
+                writing = nil
+                reader.open(mark)
+                close()
+            } label: {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        if mark.shape == .page {
+                            Image(systemName: "bookmark.fill").font(.footnote).foregroundStyle(Color(BookText.accent))
+                        }
+                        ViewThatFits(in: .horizontal) {
+                            HStack(alignment: .firstTextBaseline, spacing: 8) { title(mark, elsewhere) }
+                            VStack(alignment: .leading, spacing: 0) { title(mark, elsewhere) }
+                        }
+                    }
+                    .padding(.trailing, 44)
+                    .frame(minHeight: 44)
+                    Image(uiImage: passage.image)
+                        // The image has a margin for what sticks out of the words.
+                        .padding(.horizontal, -size / 2)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(.rect)
+            }
+            .buttonStyle(PressedRow())
+            .accessibilityLabel([ "\(book.singular) \(mark.verses)", elsewhere, mark.kind, passage.text].compactMap { $0 }.joined(separator: ". "))
+            .accessibilityHint("Apre il passo")
+            .overlay(alignment: .topTrailing) {
+                Button { remove([mark]) } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 15))
+                        .foregroundStyle(Color(BookText.ink).opacity(0.6))
+                        .frame(width: 44, height: 44)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(PressedRow())
+                .accessibilityLabel("Togli \(book.singular) \(mark.verses), \(mark.kind)")
+                .padding(.trailing, -13)
+            }
+            NoteField(mark: mark, name: "\(book.singular) \(mark.verses)", writing: $writing) { marks.write($0, on: mark.id) }
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 4)
+        .padding(.bottom, 10)
+    }
+
+    @ViewBuilder private func title(_ mark: Mark, _ elsewhere: String?) -> some View {
+        Text(mark.verses).font(iowan(17, bold: true)).foregroundStyle(Color(BookText.ink))
+        if let elsewhere {
+            Text(elsewhere).font(iowan(14)).foregroundStyle(Color(BookText.ink).opacity(0.7))
+        }
+    }
+}
+
+/// A line to write on. What is written is kept as soon as the hand leaves it.
+private struct NoteField: View {
+    let mark: Mark
+    let name: String
+    var writing: FocusState<Mark.ID?>.Binding
+    let write: (String) -> Void
+    @State private var draft: String
+    @Environment(\.scenePhase) private var phase
+
+    init(mark: Mark, name: String, writing: FocusState<Mark.ID?>.Binding, write: @escaping (String) -> Void) {
+        self.mark = mark
+        self.name = name
+        self.writing = writing
+        self.write = write
+        _draft = State(initialValue: mark.note ?? "")
+    }
+
+    var body: some View {
+        TextField("Nota", text: $draft,
+                  prompt: Text("Aggiungi una nota").foregroundStyle(Color(BookText.ink).opacity(0.7)), axis: .vertical)
+            .font(.custom("IowanOldStyle-Italic", size: 16, relativeTo: .body))
+            .foregroundStyle(Color(BookText.ink))
+            .tint(Color(BookText.accent))
+            .focused(writing, equals: mark.id)
+            .padding(.vertical, 10)
+            .frame(minHeight: 44)
+            .contentShape(.rect)
+            .onTapGesture { writing.wrappedValue = mark.id }
+            .accessibilityLabel("Nota su \(name)")
+            .onChange(of: writing.wrappedValue == mark.id) { _, here in if !here { write(draft) } }
+            .onChange(of: phase) { if phase != .active { write(draft) } }
+            .onChange(of: mark.note) { if writing.wrappedValue != mark.id { draft = mark.note ?? "" } }
+            .onDisappear { write(draft) }
+    }
+}
+
+private func iowan(_ size: CGFloat, bold: Bool = false) -> Font {
+    .custom(bold ? "IowanOldStyle-Bold" : "IowanOldStyle-Roman", size: size, relativeTo: .body)
+}

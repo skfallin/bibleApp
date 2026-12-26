@@ -77,7 +77,7 @@ nonisolated enum MarkDrawing {
                 } else { groups.append([row]) }
             }
             for group in groups { path.append(group.count == 1 ? loop(group[0], size, &random) : fence(group, size)) }
-        case .free: break
+        case .free, .page, .note: break
         }
         return path
     }
@@ -114,6 +114,7 @@ nonisolated enum MarkDrawing {
     }
 
     static func touches(_ mark: Mark, _ p: CGPoint, words: [Word], width: CGFloat, reach: CGFloat = 9) -> Bool {
+        if !mark.isDrawn { return false }
         if mark.shape == .free {
             return path(mark, words: words, width: width).cgPath
                 .copy(strokingWithWidth: reach * 2, lineCap: .round, lineJoin: .round, miterLimit: 1).contains(p)
