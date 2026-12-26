@@ -18,6 +18,8 @@ private struct ReadingView: View {
 
     let reader: Reader
     @State private var panel: Panel?
+    /// Where the clock's column ends. It grows when a timer or another activity joins the clock.
+    @State private var clockBottom: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -27,7 +29,7 @@ private struct ReadingView: View {
                               height: geometry.size.height + safe.top + safe.bottom)
             // The clock takes a side of the screen and leaves a wide margin there, or sits above the page.
             let column = max(safe.leading, safe.trailing) >= 60
-            // Only the open book has a fixed clock height to sit under; elsewhere the bottom corner is always free.
+            // The open book has room for the buttons under the clock; elsewhere they take the bottom corner.
             let top = column && BookView.isSpread(size)
             ZStack(alignment: top ? .topTrailing : .bottomTrailing) {
                 Pages(reader: reader, covered: panel != nil)
@@ -37,12 +39,17 @@ private struct ReadingView: View {
                     .accessibilityHidden(true)
                 card(in: size, column: column, top: top, bottom: safe.bottom)
                 buttons(column: column)
-                    .padding(.top, top ? 116 : 0)
+                    .padding(.top, top ? max(clockBottom, 24) : 0)
                     .padding(.trailing, column ? 26 : 20)
                     .padding(.bottom, max(safe.bottom, column ? 24 : 12))
             }
             .frame(width: size.width, height: size.height)
             .ignoresSafeArea()
+            .onGeometryChange(for: CGFloat.self) { page in
+                clockEnd(page.reservedRegions(kind: .occlusion).map(\.frame), in: page.size)
+            } action: { bottom in
+                withAnimation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0)) { clockBottom = bottom }
+            }
         }
         .background(Color(BookLayout.paper))
     }
@@ -96,6 +103,11 @@ private struct ReadingView: View {
     private func show(_ target: Panel?) {
         withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.3, bounce: 0)) { panel = target }
     }
+}
+
+/// The lowest point the system covers at the top of the right margin, where the buttons are.
+nonisolated func clockEnd(_ covered: [CGRect], in size: CGSize) -> CGFloat {
+    covered.filter { $0.maxX > size.width - 70 && $0.minY < size.height / 2 }.map(\.maxY).max() ?? 0
 }
 
 private struct Pages: UIViewRepresentable {

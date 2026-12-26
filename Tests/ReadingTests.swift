@@ -139,3 +139,14 @@ struct WholeBibleTests {
         #expect(view.page == before)
     }
 }
+
+@Test func buttonsStartWhereTheClockColumnEnds() {
+    let clock = CGRect(x: 867, y: 0, width: 84, height: 124)
+    let withTwoActivities = CGRect(x: 867, y: 0, width: 84, height: 208)
+    #expect(clockEnd([clock], in: open.size) == 124)
+    #expect(clockEnd([withTwoActivities], in: open.size) == 208)
+    // Covered areas away from the top of the right margin do not move them.
+    let left = CGRect(x: 0, y: 0, width: 84, height: 124)
+    let bottom = CGRect(x: 867, y: 600, width: 84, height: 69)
+    #expect(clockEnd([left, bottom], in: open.size) == 0)
+}
