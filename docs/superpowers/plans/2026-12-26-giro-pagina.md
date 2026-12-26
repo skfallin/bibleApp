@@ -34,10 +34,10 @@
 - `BookText.load(name: String, resource: String) throws -> NSAttributedString`
 - `BookLayout(text:metrics:)`, `.pageCount`, `.page(containing: Int) -> Int`, `.firstCharacter(of: Int) -> Int`, `.draw(page:in:)`
 
-- [ ] Test: `clean("(H26-34) Esse furon")` dà `"Esse furon"`; `clean("(così disse)")` resta uguale.
-- [ ] Test: le pagine coprono tutto il testo, senza buchi né ripetizioni.
-- [ ] Test: `page(containing: firstCharacter(of: n)) == n` per ogni pagina.
-- [ ] Implementazione, test verdi, commit.
+- [x] Test: `clean("(H26-34) Esse furon")` dà `"Esse furon"`; `clean("(così disse)")` resta uguale.
+- [x] Test: le pagine coprono tutto il testo, senza buchi né ripetizioni.
+- [x] Test: `page(containing: firstCharacter(of: n)) == n` per ogni pagina.
+- [x] Implementazione, test verdi, commit.
 
 ## Task 2: geometria della piega
 
@@ -45,10 +45,10 @@
 
 **Produces:** `Fold(normal:tangent:radius:)`, `Fold.make(edge:finger:height:maxRadius:) -> Fold?`, `Fold.clamp(finger:edge:height:) -> SIMD2<Float>`
 
-- [ ] Test: il bordo del foglio, avvolto sulla piega, finisce esattamente sotto il dito.
-- [ ] Test: per molte posizioni del dito, anche fuori schermo, i due estremi della piega centrale restano fermi.
-- [ ] Test: a giro completato il raggio è zero.
-- [ ] Implementazione, test verdi, commit.
+- [x] Test: il bordo del foglio, avvolto sulla piega, finisce esattamente sotto il dito.
+- [x] Test: per molte posizioni del dito, anche fuori schermo, i due estremi della piega centrale restano fermi.
+- [x] Test: a giro completato il raggio è zero.
+- [x] Implementazione, test verdi, commit.
 
 ## Task 3: gesto e molla
 
@@ -56,17 +56,17 @@
 
 **Produces:** `PageTurn(direction:single:width:touch:blocked:)`, `.drag(to:)`, `.release(velocity:)`, `.step(_ dt:) -> Outcome?`, `.regrab(at:)`
 
-- [ ] Test: rilascio oltre metà completa; rilascio vicino all'inizio torna indietro; un colpo veloce vince sulla posizione.
-- [ ] Test: `regrab` non fa saltare il foglio.
-- [ ] Test: a inizio e fine libro il giro torna sempre indietro.
-- [ ] Implementazione, test verdi, commit.
+- [x] Test: rilascio oltre metà completa; rilascio vicino all'inizio torna indietro; un colpo veloce vince sulla posizione.
+- [x] Test: `regrab` non fa saltare il foglio.
+- [x] Test: a inizio e fine libro il giro torna sempre indietro.
+- [x] Implementazione, test verdi, commit.
 
 ## Task 4: disegno e prova sul Duo
 
 **Files:** `Sources/Shaders.metal`, `Sources/BookView.swift`, `Sources/App.swift`, `project.yml`
 
-- [ ] Shader: fronte, retro, pagina sotto, curvatura, ombre, piega centrale.
-- [ ] Aperto: due pagine. Stretto o verticale: una.
-- [ ] VoiceOver legge le pagine e le gira.
-- [ ] Prova al simulatore: aperto, chiuso, foglio a metà, inizio e fine libro.
-- [ ] Installazione sul Duo fisico.
+- [x] Shader: fronte, retro, pagina sotto, curvatura, ombre, piega centrale.
+- [x] Aperto: due pagine. Stretto o verticale: una.
+- [x] VoiceOver legge le pagine e le gira.
+- [x] Prova al simulatore: aperto, chiuso, foglio a metà, inizio e fine libro.
+- [x] Installazione sul Duo fisico.
