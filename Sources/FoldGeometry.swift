@@ -9,8 +9,8 @@ nonisolated struct Fold: Equatable {
     var radius: Float
 
     /// Where the held edge really goes. Paper bound at the spine cannot reach further than its own distance
-    /// from either end of it, and it cannot tilt much while it has barely lifted.
-    static func clamp(finger: SIMD2<Float>, edge: SIMD2<Float>, height: Float) -> SIMD2<Float> {
+    /// from either end of it, less what the curve takes up, and it cannot tilt much while it has barely lifted.
+    static func clamp(finger: SIMD2<Float>, edge: SIMD2<Float>, height: Float, maxRadius: Float) -> SIMD2<Float> {
         let anchors = [SIMD2<Float>(0, 0), SIMD2<Float>(0, height)]
         var p = finger
         // Without this a sheet settling at an angle ends as a wide flat triangle that pops away.
@@ -23,7 +23,12 @@ nonisolated struct Fold: Equatable {
         }
         for _ in 0..<24 {
             for a in anchors {
-                let reach = simd_distance(edge, a), d = simd_distance(p, a)
+                // Half the curve lies on the spine's side of the midpoint. Without room for it the sheet
+                // creases flat through a corner of the spine.
+                let length = simd_distance(edge, p)
+                let curve = min(.pi * maxRadius, length, max(0, edge.x + p.x)) / 2
+                let reach = sqrt(max(0, simd_distance_squared(edge, a) - 2 * curve * length))
+                let d = simd_distance(p, a)
                 if d > reach { p = a + (p - a) * (reach / d) }
             }
         }

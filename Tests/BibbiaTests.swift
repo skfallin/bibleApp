@@ -52,7 +52,7 @@ struct FoldTests {
             let edge = SIMD2(width, startY)
             for x in stride(from: Float(-900), through: 460, by: 85) {
                 for y in stride(from: Float(-500), through: 1200, by: 170) {
-                    let finger = Fold.clamp(finger: SIMD2(x, y), edge: edge, height: height)
+                    let finger = Fold.clamp(finger: SIMD2(x, y), edge: edge, height: height, maxRadius: 33)
                     guard let fold = Fold.make(edge: edge, finger: finger, height: height, maxRadius: 33) else { continue }
                     #expect(simd_distance(fold.place(edge), finger) < 1)
                     for end in [SIMD2<Float>(0, 0), SIMD2(0, height)] {
@@ -65,14 +65,29 @@ struct FoldTests {
 
     @Test func reachableFingerIsNotMoved() {
         let p = SIMD2<Float>(120, 300)
-        #expect(simd_distance(Fold.clamp(finger: p, edge: SIMD2(width, 330), height: height), p) < 0.1)
+        #expect(simd_distance(Fold.clamp(finger: p, edge: SIMD2(width, 330), height: height, maxRadius: 33), p) < 0.1)
     }
 
     @Test func barelyLiftedSheetFoldsStraight() throws {
         let edge = SIMD2(width, Float(560))
-        let held = Fold.clamp(finger: SIMD2(width - 8, 380), edge: edge, height: height)
+        let held = Fold.clamp(finger: SIMD2(width - 8, 380), edge: edge, height: height, maxRadius: 33)
         let fold = try #require(Fold.make(edge: edge, finger: held, height: height, maxRadius: 33))
         #expect(abs(fold.normal.y) < 0.1)
+    }
+
+    /// Pulled hard up or down, the sheet used to crease flat through a corner of the spine.
+    @Test func sheetKeepsItsCurveWhenPulledSideways() throws {
+        for startY in stride(from: Float(20), through: height, by: 90) {
+            let edge = SIMD2(width, startY)
+            for x in stride(from: Float(-400), through: 300, by: 50) {
+                for y in stride(from: Float(-900), through: 1500, by: 120) {
+                    let held = Fold.clamp(finger: SIMD2(x, y), edge: edge, height: height, maxRadius: 33)
+                    let fold = try #require(Fold.make(edge: edge, finger: held, height: height, maxRadius: 33))
+                    let flat = min(33, simd_distance(edge, held) / .pi, (width + held.x) / .pi)
+                    #expect(fold.radius > 0.9 * flat, "\(startY) \(x) \(y)")
+                }
+            }
+        }
     }
 
     @Test func landsFlat() throws {
@@ -149,7 +164,69 @@ struct PageTurnTests {
     }
 }
 
+private final class Finger: UITouch {
+    var point: CGPoint, stage = UITouch.Phase.began, time: TimeInterval = 0
+    init(_ x: CGFloat, _ y: CGFloat) { point = CGPoint(x: x, y: y) }
+    override func location(in view: UIView?) -> CGPoint { point }
+    override var phase: UITouch.Phase { stage }
+    override var timestamp: TimeInterval { time }
+    func move(_ x: CGFloat, _ y: CGFloat) { point = CGPoint(x: x, y: y); stage = .moved; time += 0.02 }
+}
+
+private final class Hand: UIEvent {
+    let fingers: Set<UITouch>
+    init(_ fingers: Set<UITouch>) { self.fingers = fingers }
+    override var allTouches: Set<UITouch>? { fingers }
+}
+
 struct BookViewTests {
+    private func book() -> BookView {
+        let text = NSAttributedString(string: String(repeating: "Nel principio era la Parola. ", count: 400))
+        let view = BookView(text: text, title: "Giovanni")
+        view.frame = CGRect(x: 0, y: 0, width: 951, height: 669)
+        view.layoutIfNeeded()
+        return view
+    }
+
+    @Test func oneFingerTurnsAndTwoDoNot() {
+        let view = book(), a = Finger(200, 300), b = Finger(300, 300)
+        #expect(view.isMultipleTouchEnabled)
+        view.touchesBegan([a], with: Hand([a]))
+        a.move(180, 300)
+        view.touchesMoved([a], with: Hand([a]))
+        #expect(view.turn?.isDragging == true)
+        // The second finger makes it a pinch: the sheet goes back where it was.
+        view.touchesBegan([b], with: Hand([a, b]))
+        #expect(view.turn?.isDragging == false)
+        #expect(view.turn?.isCommitted == false)
+        a.move(100, 300)
+        view.touchesMoved([a], with: Hand([a, b]))
+        #expect(view.turn?.isDragging == false)
+    }
+
+    @Test func pinchNeverLiftsASheet() {
+        let view = book(), a = Finger(200, 300), b = Finger(300, 300)
+        view.touchesBegan([a, b], with: Hand([a, b]))
+        a.move(100, 300); b.move(400, 300)
+        view.touchesMoved([a, b], with: Hand([a, b]))
+        #expect(view.turn == nil)
+        // One finger left over from the pinch is not a swipe either.
+        b.stage = .ended
+        view.touchesEnded([b], with: Hand([a, b]))
+        a.move(40, 300)
+        view.touchesMoved([a], with: Hand([a]))
+        #expect(view.turn == nil)
+    }
+
+    @Test func leavingTheAppForgetsAFingerStillDown() {
+        let view = book(), a = Finger(700, 300)
+        view.touchesBegan([a], with: Hand([a]))
+        NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
+        a.move(600, 300)
+        view.touchesMoved([a], with: Hand([a]))
+        #expect(view.turn == nil)
+    }
+
     /// iOS keeps a picture of the app as it was when it left the screen.
     @Test func leavingTheAppPutsTheSheetDown() {
         UserDefaults.standard.set("forward,900,560,600,480", forKey: "pose")

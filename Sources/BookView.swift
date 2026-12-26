@@ -54,11 +54,15 @@ final class BookView: MTKView {
         (layer as? CAMetalLayer)?.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
         isPaused = true
         enableSetNeedsDisplay = true
+        isMultipleTouchEnabled = true
         isAccessibilityElement = true
         accessibilityTraits = [.staticText, .causesPageTurn]
         // iOS photographs the app on its way out and shows that picture on return: never leave a sheet in mid-air.
         NotificationCenter.default.addObserver(
             self, selector: #selector(leave), name: UIApplication.willResignActiveNotification, object: nil)
+        // The last frame before leaving may have found no drawable.
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(comeBack), name: UIApplication.didBecomeActiveNotification, object: nil)
     }
 
     @available(*, unavailable) required init(coder: NSCoder) { fatalError() }
@@ -152,7 +156,7 @@ final class BookView: MTKView {
                 order = m.spread ? [page + 1, page, page - 1, page - 2] : [page, page - 1, page - 1, page]
             }
             u.side = turn.side
-            let held = Fold.clamp(finger: turn.finger, edge: turn.edge, height: u.page.y)
+            let held = Fold.clamp(finger: turn.finger, edge: turn.edge, height: u.page.y, maxRadius: maxRadius)
             if let fold = Fold.make(edge: turn.edge, finger: held, height: u.page.y, maxRadius: maxRadius) {
                 u.normal = fold.normal
                 u.tangent = fold.tangent
@@ -206,10 +210,11 @@ final class BookView: MTKView {
     }
 
     @objc private func leave() {
-        guard turn != nil else { return }
         settle()
         draw()
     }
+
+    @objc private func comeBack() { setNeedsDisplay() }
 
     /// Screen point to book coordinates, with the spine at x = 0.
     private func book(_ p: CGPoint) -> SIMD2<Float> {
@@ -262,7 +267,15 @@ final class BookView: MTKView {
     // MARK: Touches
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard touch == nil, let first = touches.first else { return }
+        // Hands closing the device keep touching the screen after the app has been told to leave.
+        if let state = window?.windowScene?.activationState, state != .foregroundActive { return }
+        let down = event?.allTouches?.filter { $0.phase != .ended && $0.phase != .cancelled } ?? touches
+        guard down.count == 1, let first = touches.first else {
+            // Two fingers are a pinch, not a swipe: let go of the sheet until all of them have lifted.
+            if touch != nil { turn?.release(velocity: .zero) }
+            touch = nil
+            return
+        }
         touch = first
         touchStart = first.location(in: self)
         samples = [(first.timestamp, touchStart)]
