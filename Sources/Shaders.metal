@@ -36,9 +36,18 @@ static float3 sample(texture2d<float> t, float x, float y, constant Uniforms &u)
     return t.sample(s, float2(u.side > 0 ? f : 1 - f, y / u.page.y), level(0)).rgb;
 }
 
-static float creaseShade(float x, constant Uniforms &u) {
+// Shadows on cream paper are brown, not grey.
+constant float3 warmth = float3(0.80, 0.92, 1.0);
+
+static float3 creaseShade(float x, constant Uniforms &u) {
     float a = abs(x);
-    return 1 - u.crease * (0.26 * exp(-a / 5) + 0.15 * exp(-a / 30));
+    return 1 - u.crease * (0.26 * exp(-a / 5) + 0.15 * exp(-a / 30)) * warmth;
+}
+
+// Less than one colour step of noise, so soft shadows do not show bands.
+static float4 finish(float3 colour, float2 pixel) {
+    float noise = fract(52.9829189 * fract(dot(pixel, float2(0.06711056, 0.00583715))));
+    return float4(colour + (noise - 0.5) / 255, 1);
 }
 
 fragment float4 bookFragment(Varying in [[stage_in]],
@@ -52,7 +61,7 @@ fragment float4 bookFragment(Varying in [[stage_in]],
 
     float3 below = (p.x < 0 ? sample(still, p.x + u.page.x, p.y, u)
                             : sample(u.turning > 0 ? under : front, p.x, p.y, u)) * creaseShade(p.x, u);
-    if (u.turning == 0) return float4(below, 1);
+    if (u.turning == 0) return finish(below, in.position.xy);
 
     float r = max(u.radius, 0.001);
     float d = dot(p - u.tangent, u.normal);
@@ -75,7 +84,7 @@ fragment float4 bookFragment(Varying in [[stage_in]],
     float away = length(max(float2(sheetDistance(mirrored, u), d - r), 0));
     float shadow = 0.20 * exp(-away / (3 + 7 * lift)) + 0.20 * exp(-away / (10 + 42 * lift));
     shadow *= smoothstep(0.0, 0.25, lift) * 0.8 + 0.2 * smoothstep(0.0, 0.02, lift);
-    below *= 1 - shadow * float3(0.80, 0.92, 1.0);
+    below *= 1 - shadow * warmth;
 
     float edge = sheetDistance(q2, u);
     float cover2 = saturate(0.5 - edge / u.pixel) * beforeCrest * step(0.0, q2.x);
@@ -85,5 +94,5 @@ fragment float4 bookFragment(Varying in [[stage_in]],
     c2 *= 1 - bend * smoothstep(0.0, 0.15, lift);
     c2 *= 1 + 0.035 * exp(-pow((d + r * 0.9) / (r * 0.8), 2)) * lift;   // light catching the curve
     c2 *= 1 - 0.10 * smoothstep(-1.2, 0.0, edge) * lift;               // paper thickness
-    return float4(mix(below, c2, cover2), 1);
+    return finish(mix(below, c2, cover2), in.position.xy);
 }

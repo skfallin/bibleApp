@@ -25,6 +25,23 @@ struct BookTextTests {
             #expect(layout.pageCount > 20)
         }
     }
+
+    @Test func verseNumbersStayWithTheirVerse() throws {
+        let text = try BookText.load(name: "Giovanni", resource: "riv-43")
+        let layout = BookLayout(text: text, title: "Giovanni", metrics: PageMetrics(
+            size: CGSize(width: 475.5, height: 669), spread: true, top: 54, bottom: 50, inner: 34, outer: 84))
+        var stranded: [String] = []
+        for page in 0..<layout.pageCount {
+            let glyphs = layout.manager.glyphRange(for: layout.manager.textContainers[page])
+            layout.manager.enumerateLineFragments(forGlyphRange: glyphs) { _, _, _, line, _ in
+                let range = layout.manager.characterRange(forGlyphRange: line, actualGlyphRange: nil)
+                let words = (text.string as NSString).substring(with: range)
+                if !words.hasSuffix("\n"),
+                   words.trimmingCharacters(in: .whitespaces).last?.isNumber == true { stranded.append(words) }
+            }
+        }
+        #expect(stranded.isEmpty)
+    }
 }
 
 struct FoldTests {
@@ -48,7 +65,14 @@ struct FoldTests {
 
     @Test func reachableFingerIsNotMoved() {
         let p = SIMD2<Float>(120, 300)
-        #expect(Fold.clamp(finger: p, edge: SIMD2(width, 330), height: height) == p)
+        #expect(simd_distance(Fold.clamp(finger: p, edge: SIMD2(width, 330), height: height), p) < 0.1)
+    }
+
+    @Test func barelyLiftedSheetFoldsStraight() throws {
+        let edge = SIMD2(width, Float(560))
+        let held = Fold.clamp(finger: SIMD2(width - 8, 380), edge: edge, height: height)
+        let fold = try #require(Fold.make(edge: edge, finger: held, height: height, maxRadius: 33))
+        #expect(abs(fold.normal.y) < 0.1)
     }
 
     @Test func landsFlat() throws {

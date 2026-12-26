@@ -18,6 +18,14 @@ struct PageMetrics: Equatable {
     func isLeft(_ page: Int) -> Bool { spread && page.isMultiple(of: 2) }
 }
 
+/// TextKit alone would leave "45-" or "E-" at the end of a line.
+private final class Hyphenation: NSObject, NSLayoutManagerDelegate {
+    func layoutManager(_ manager: NSLayoutManager, shouldBreakLineByHyphenatingBeforeCharacterAt i: Int) -> Bool {
+        guard let text = manager.textStorage?.string as NSString?, i >= 2, i + 2 <= text.length else { return false }
+        return text.substring(with: NSRange(location: i - 2, length: 4)).allSatisfy(\.isLetter)
+    }
+}
+
 /// Splits a text into pages and draws them.
 final class BookLayout {
     static let paper = UIColor(red: 0.955, green: 0.918, blue: 0.862, alpha: 1)
@@ -25,13 +33,15 @@ final class BookLayout {
     let metrics: PageMetrics
     let title: String
     private let storage: NSTextStorage
-    private let manager = NSLayoutManager()
+    let manager = NSLayoutManager()
+    private let hyphenation = Hyphenation()
     private var ranges: [NSRange] = []
 
     init(text: NSAttributedString, title: String, metrics: PageMetrics) {
         self.metrics = metrics
         self.title = title
         storage = NSTextStorage(attributedString: text)
+        manager.delegate = hyphenation
         storage.addLayoutManager(manager)
         // shortcut: lays out the whole book at once, paginate lazily if Psalms opens slowly.
         repeat {

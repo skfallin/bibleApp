@@ -36,7 +36,7 @@ enum BookText {
         heading.paragraphSpacing = size * 0.4
         let body = NSMutableParagraphStyle()
         body.alignment = .justified
-        body.hyphenationFactor = 0.9
+        body.hyphenationFactor = 1
         body.lineSpacing = size * 0.3
 
         let out = NSMutableAttributedString(

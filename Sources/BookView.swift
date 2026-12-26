@@ -289,7 +289,9 @@ final class BookView: MTKView {
     /// Freezes a turn for screenshots: -pose "forward,startX,startY,x,y" in screen points; -page N.
     private func applyDebugPose() {
         let defaults = UserDefaults.standard
-        if defaults.object(forKey: "page") != nil { show(defaults.integer(forKey: "page")) }
+        if defaults.object(forKey: "page") != nil, let layout {
+            show(min(max(0, defaults.integer(forKey: "page")), layout.pageCount - 1))
+        }
         guard let parts = defaults.string(forKey: "pose")?.split(separator: ","), parts.count == 5 else { return }
         let v = parts.dropFirst().compactMap { Double($0) }
         begin(parts[0] == "forward" ? .forward : .backward, at: CGPoint(x: v[0], y: v[1]))
