@@ -222,7 +222,9 @@ Bug reports and ideas are welcome: [open an issue](https://github.com/skfallin/b
 <!-- LICENSE -->
 ## License
 
-The code is distributed under the MIT License. See [`LICENSE`](LICENSE) for more information. The Bible texts are in the public domain. The avatars are by another author, also under the MIT License, in `Resources/Avatars/LICENSE.txt`.
+Copyright (C) 2026 skfallin. The code is distributed under the GNU General Public License v3.0: you can use it and change it, but if you distribute an app based on it, you must publish its source code under the same license. See [`LICENSE`](LICENSE) for more information.
+
+The Bible texts are in the public domain. The avatars are by another author, under the MIT License, in `Resources/Avatars/LICENSE.txt`.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
