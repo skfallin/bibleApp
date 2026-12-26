@@ -1,6 +1,6 @@
 # App Bibbia per iPhone Duo: progetto
 
-Stato: da approvare. Data: 26 dicembre 2026.
+Stato: approvato il 26 dicembre 2026, con le modifiche dell'utente su penna, primo avvio e serie di letture.
 
 Le voci segnate **(scelta mia)** non sono state decise dall'utente: si possono cambiare.
 
@@ -13,7 +13,7 @@ Leggere la Bibbia sul telefono con la sensazione di avere in mano un libro vero.
 - Il giro pagina deve sembrare vero. È la parte che decide se l'app è riuscita.
 - Testo bello e comodo da leggere, con carattere e versione modificabili.
 - Segnare parole con il dito e ritrovarle, ciascuna con la sua nota.
-- Un promemoria di lettura ogni tot giorni, scelti dall'utente.
+- Un obiettivo di lettura, i promemoria e una serie da non interrompere, come in Duolingo.
 - Tutto funziona senza internet e senza account.
 
 ## Fuori dalla prima versione
@@ -52,21 +52,35 @@ Carattere, dimensione e versione. Pochi caratteri, scelti per la lettura lunga e
 
 - Cerchi, sottolineature ed evidenziazioni fatte con il dito si agganciano alle parole.
 - Un segno che non è riconosciuto resta un disegno libero, legato al versetto più vicino.
-- Con la penna attiva un dito disegna e la pagina non si gira; per girarla si spegne la penna **(scelta mia)**.
+- **Con Apple Pencil:** solo la penna disegna. Un dito gira pagina, due dita ingrandiscono.
+- **Senza Apple Pencil:** un dito disegna, due dita ingrandiscono. Per girare pagina si spegne la penna.
+- La scelta "dito" o "Apple Pencil" si fa al primo avvio. Se l'app sente toccare una Pencil passa da sola alla modalità Pencil **(scelta mia)**, perché iOS non dice alle app se una Pencil è collegata. Si può cambiare dopo.
+- L'ingrandimento serve a segnare con precisione: arriva a 2,5 volte e torna normale quando si gira pagina **(scelta mia)**. Per leggere più grande si usa "Aa".
+- Il Duo funziona solo con Apple Pencil (USB-C), da iOS 27.2 (fonte: supporto Apple).
 - Colori, gomma e annulla.
 
 ### Segnalibro
 
 Un cartoncino che sembra infilato nel libro, sopra la pagina destra. Elenca i passi segnati, ognuno con il suo segno e uno spazio per la nota. Toccando un passo si torna lì. Da qui si salva anche la pagina intera: si salva l'intervallo di versetti visibile **(scelta mia)**, perché le pagine cambiano con il carattere.
 
-### Primo avvio e promemoria
+### Primo avvio
+
+Animato e curato, con lo stesso linguaggio del libro: ogni passo è una pagina che si gira **(scelta mia)**.
 
 1. Nome.
 2. Avatar, scelto tra quelli di Winkfold.
-3. Ogni quanti giorni leggere e a che ora.
-4. Richiesta del permesso per le notifiche.
+3. Livello di lettura: "comincio adesso", "leggo ogni tanto", "leggo spesso". Il livello propone un obiettivo, che si può cambiare **(scelta mia)**.
+4. Obiettivo: ogni quanti giorni, quanti minuti per volta (5, 10 o 20) e a che ora.
+5. Come si segna: dito o Apple Pencil.
+6. Richiesta del permesso per le notifiche.
 
-Il promemoria arriva dopo i giorni scelti dall'ultima lettura. Girare almeno una pagina conta come lettura e fa ripartire il conto **(scelta mia)**. Se non si apre l'app, il promemoria si ripete con lo stesso intervallo. Senza permesso l'app funziona uguale. Tutto si può cambiare dopo, da una voce nell'indice **(scelta mia)**.
+### Obiettivo, serie e promemoria
+
+- La serie conta gli appuntamenti rispettati, non i giorni di fila: chi legge ogni tre giorni non la perde nei giorni di pausa **(scelta mia)**.
+- Un appuntamento è rispettato quando si raggiungono i minuti scelti entro la scadenza. Il tempo conta solo con il libro in primo piano **(scelta mia)**.
+- La serie si vede accanto all'avatar, non sopra le pagine **(scelta mia)**.
+- Il promemoria arriva il giorno dell'appuntamento all'ora scelta e si ripete con lo stesso intervallo. Se si è già letto, quello del giorno non arriva.
+- Senza permesso l'app funziona uguale. Tutto si può cambiare dopo, da una voce nell'indice **(scelta mia)**.
 
 ## Testi
 
@@ -98,7 +112,7 @@ Scelta: effetto su misura, approvato in conversazione. Metal è la tecnologia pr
 
 ## Come è fatta
 
-- Swift, SwiftUI per le schermate, UIKit e Metal per il libro, PencilKit per la penna. iOS 27.1 o successivo.
+- Swift, SwiftUI per le schermate, UIKit e Metal per il libro, PencilKit per la penna. iOS 27.2 o successivo.
 - Un componente impagina il testo e sa dove sta ogni parola; il giro pagina riceve le pagine già disegnate; i segni si salvano come versione, libro, capitolo, versetto e intervallo di parole.
 - Segni, note, profilo e ultima posizione salvati sul dispositivo. Rientrano nel normale backup dell'iPhone.
 - La disposizione dipende dallo spazio disponibile, non dall'angolo della cerniera.
@@ -111,14 +125,15 @@ Scelta: effetto su misura, approvato in conversazione. Metal è la tecnologia pr
 2. Lettura: impaginazione, indice, Aa, tre versioni, ultima posizione, telefono chiuso.
 3. Penna.
 4. Segnalibro e note.
-5. Primo avvio, avatar, promemoria.
+5. Primo avvio, avatar, obiettivo, serie, promemoria.
 
 ## Quando è finita
 
 - Sul Duo il foglio resta attaccato al dito senza scatti visibili, nelle quattro direzioni diagonali.
 - Cambiando carattere, versione o piegando il telefono, si resta sullo stesso versetto e nessun segno si perde.
 - I testi inclusi hanno tutti i capitoli e nessun versetto vuoto.
-- I promemoria arrivano all'ora giusta e ripartono dopo una lettura.
+- I promemoria arrivano all'ora giusta e non arrivano se si è già letto.
+- La serie resta corretta con cambio di fuso orario, ora legale e cambio di obiettivo.
 
 ## Lasciato a chi costruisce
 
