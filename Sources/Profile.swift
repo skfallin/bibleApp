@@ -14,30 +14,19 @@ nonisolated struct Person: Codable, Equatable {
 /// The profile, kept on the device.
 @Observable final class Profile {
     var person = Person() {
-        didSet { if person != oldValue { save() } }
+        didSet { if person != oldValue { store.save(person) } }
     }
-    @ObservationIgnored private let file: URL
+    @ObservationIgnored private let store: Store<Person>
 
     init(file: URL = .applicationSupportDirectory.appending(path: "Profile.json")) {
-        self.file = file
-        guard let data = try? Data(contentsOf: file) else { return }
-        do {
-            person = try JSONDecoder().decode(Person.self, from: data)
-        } catch {
-            // Never write over a profile this build cannot read.
-            let name = "Profile-\(Int(Date().timeIntervalSince1970)).json"
-            try? FileManager.default.moveItem(at: file, to: file.deletingLastPathComponent().appending(path: name))
-        }
+        store = Store(file: file)
+        if let saved = store.load() { person = saved }
     }
 
-    private func save() {
-        do {
-            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try JSONEncoder().encode(person).write(to: file, options: .atomic)
-        } catch {
-            // shortcut: a full disk is only logged, tell the reader if it ever happens to someone.
-            NSLog("Profile not saved: \(error)")
-        }
+    /// Reads the file again if it could not be read when the app started.
+    func retry() {
+        guard !store.canSave else { return }
+        if let saved = store.load() { person = saved } else { store.save(person) }
     }
 }
 

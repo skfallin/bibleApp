@@ -51,6 +51,11 @@ nonisolated struct Habit: Codable, Equatable {
     struct Change: Codable, Equatable {
         var day: Int
         var goal: Goal
+
+        var isSound: Bool {
+            (0...1_000_000).contains(day) && (1...365).contains(goal.every) && (1...1440).contains(goal.minutes)
+                && (1...1500).contains(goal.chapters ?? 1) && (0...23).contains(goal.hour) && (0...59).contains(goal.minute)
+        }
     }
 
     private(set) var changes: [Change]
@@ -159,5 +164,10 @@ nonisolated extension Habit {
         seconds = try values.decode([Int: Double].self, forKey: .seconds)
         chapters = try values.decodeIfPresent([Int: Set<String>].self, forKey: .chapters) ?? [:]
         begun = try values.decodeIfPresent([String: Set<Int>].self, forKey: .begun) ?? [:]
+        // Any of these would stop the app every time it opens.
+        guard !changes.isEmpty, changes.allSatisfy(\.isSound), zip(changes, changes.dropFirst()).allSatisfy({ $0.day <= $1.day }),
+              seconds.values.allSatisfy({ (0...1e9).contains($0) }) else {
+            throw DecodingError.dataCorruptedError(forKey: .changes, in: values, debugDescription: "Out of range")
+        }
     }
 }

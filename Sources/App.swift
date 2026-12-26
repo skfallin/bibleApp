@@ -6,11 +6,17 @@ struct BibbiaApp: App {
     @State private var marks = Marks()
     @State private var pen = Pen()
     @State private var profile = Profile()
+    @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
         WindowGroup {
             ReadingView(reader: reader, marks: marks, pen: pen, profile: profile)
                 .preferredColorScheme(.light)
+                .onChange(of: phase, initial: true) {
+                    guard phase == .active else { return }
+                    marks.retry()
+                    profile.retry()
+                }
         }
     }
 }

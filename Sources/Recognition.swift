@@ -64,7 +64,7 @@ nonisolated enum Recognition {
         let order = Dictionary(words.enumerated().map { ($1.spot, $0) }, uniquingKeysWith: { $1 })
         func touch(_ a: Spot, _ b: Spot) -> Bool {
             // A verse may go on over the page, where `words` does not reach.
-            if a.verse == b.verse { return b.word == a.word + 1 }
+            if a.verse == b.verse { return a.word < b.word && b.word - 1 == a.word }
             // shortcut: two verses split by a page break stay two marks, pass the next page's words to join them.
             guard let i = order[a], let j = words.firstIndex(where: { $0.spot == b }) else { return false }
             return j == i + 1

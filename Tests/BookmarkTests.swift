@@ -46,6 +46,7 @@ struct RemovingTests {
         let marks = scratchMarks(), three = [mark(3016), mark(3017), mark(3018)]
         marks.change(to: three)
         for one in three { marks.remove([one.id]) }
+        marks.remove([three[0].id])
         #expect(marks.all.isEmpty && marks.removals == 3)
         for _ in three { marks.undo() }
         #expect(marks.all == three && marks.removals == 0)

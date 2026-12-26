@@ -82,23 +82,30 @@ nonisolated extension Int {
     private var past: [[Mark]] = []
     /// How many of the last changes took something out of the bookmark.
     private(set) var removals = 0
-    @ObservationIgnored private let file: URL
+    @ObservationIgnored private let store: Store<[Mark]>
 
     var canUndo: Bool { !past.isEmpty }
 
     init(file: URL = .applicationSupportDirectory.appending(path: "Marks.json")) {
-        self.file = file
-        guard let data = try? Data(contentsOf: file) else { return }
-        do {
-            // Older builds kept apart the two halves of a verse marked on two pages.
-            all = try JSONDecoder().decode([Mark].self, from: data).reduce(into: []) { all, mark in
-                let joins = mark.shape == .underline || mark.shape == .highlight
-                all = joins ? Recognition.adding(mark, to: all, words: []) : all + [mark]
-            }
-        } catch {
-            // Never write over marks this build cannot read.
-            let name = "Marks-\(Int(Date().timeIntervalSince1970)).json"
-            try? FileManager.default.moveItem(at: file, to: file.deletingLastPathComponent().appending(path: name))
+        store = Store(file: file)
+        if let saved = load() { all = saved }
+    }
+
+    /// Reads the file again if it could not be read when the app started.
+    func retry() {
+        guard !store.canSave else { return }
+        if let saved = load() {
+            all = saved
+            forgetPast()
+        } else { save() }
+    }
+
+    private func load() -> [Mark]? {
+        let saved = store.load { $0.allSatisfy { 0 <= $0.start.verse && $0.start.verse <= $0.end.verse && $0.end.verse < 1_000_000 } }
+        // Older builds kept apart the two halves of a verse marked on two pages.
+        return saved?.reduce(into: []) { all, mark in
+            let joins = mark.shape == .underline || mark.shape == .highlight
+            all = joins ? Recognition.adding(mark, to: all, words: []) : all + [mark]
         }
     }
 
@@ -112,6 +119,7 @@ nonisolated extension Int {
 
     /// Takes them out of the bookmark, notes included.
     func remove(_ ids: Set<Mark.ID>) {
+        guard all.contains(where: { ids.contains($0.id) }) else { return }
         let count = removals
         change(to: all.filter { !ids.contains($0.id) })
         removals = count + 1
@@ -160,13 +168,5 @@ nonisolated extension Int {
         removals = 0
     }
 
-    private func save() {
-        do {
-            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try JSONEncoder().encode(all).write(to: file, options: .atomic)
-        } catch {
-            // shortcut: a full disk only logs, tell the reader once there is a place for messages
-            NSLog("Marks not saved: \(error)")
-        }
-    }
+    private func save() { store.save(all) }
 }
