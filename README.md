@@ -4,6 +4,7 @@
 [![Forks][forks-shield]][forks-url]
 [![Stargazers][stars-shield]][stars-url]
 [![Issues][issues-shield]][issues-url]
+[![License][license-shield]][license-url]
 
 
 
@@ -221,7 +222,7 @@ Bug reports and ideas are welcome: [open an issue](https://github.com/skfallin/b
 <!-- LICENSE -->
 ## License
 
-The code has no license yet, so all rights are reserved for now. The Bible texts are in the public domain. The avatars are under the MIT License, in `Resources/Avatars/LICENSE.txt`.
+The code is distributed under the MIT License. See [`LICENSE`](LICENSE) for more information. The Bible texts are in the public domain. The avatars are by another author, also under the MIT License, in `Resources/Avatars/LICENSE.txt`.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -258,6 +259,8 @@ Project Link: [https://github.com/skfallin/bibleApp](https://github.com/skfallin
 [stars-url]: https://github.com/skfallin/bibleApp/stargazers
 [issues-shield]: https://img.shields.io/github/issues/skfallin/bibleApp.svg?style=for-the-badge
 [issues-url]: https://github.com/skfallin/bibleApp/issues
+[license-shield]: https://img.shields.io/github/license/skfallin/bibleApp.svg?style=for-the-badge
+[license-url]: https://github.com/skfallin/bibleApp/blob/main/LICENSE
 [product-screenshot]: docs/images/spread.webp
 [look-screenshot]: docs/images/page-look.webp
 [index-screenshot]: docs/images/index.webp
