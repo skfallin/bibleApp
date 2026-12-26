@@ -44,6 +44,26 @@ nonisolated struct Mark: Codable, Identifiable, Equatable, Sendable {
     var isDrawn: Bool { shape != .page && shape != .note }
     /// Chapter and verses, as in "14,26-27".
     var verses: String { start.verse.reference(to: end.verse) }
+
+    /// Whether it belongs to this verse of a version, its own or another.
+    func falls(on verse: Int, in open: Version) -> Bool {
+        if version == open { return start.verse...end.verse ~= verse }
+        if Numbering.verse(start.verse, book: book, from: version, to: open) == verse { return true }
+        guard let there = Numbering.verse(verse, book: book, from: open, to: version) else { return false }
+        return start.verse...end.verse ~= there
+    }
+
+    /// How it shows in another version: the words differ, so it takes the whole of its verses among these.
+    func echo(on verses: [Int], in open: Version) -> Mark? {
+        let here = verses.filter { falls(on: $0, in: open) }
+        guard isDrawn, let first = here.first, let last = here.last else { return nil }
+        var echo = self
+        echo.start = Spot(verse: first, word: 0)
+        echo.end = Spot(verse: last, word: .max)
+        echo.shape = shape == .highlight ? .highlight : .underline
+        echo.strokes = []
+        return echo
+    }
 }
 
 nonisolated extension Int {
@@ -70,7 +90,11 @@ nonisolated extension Int {
         self.file = file
         guard let data = try? Data(contentsOf: file) else { return }
         do {
-            all = try JSONDecoder().decode([Mark].self, from: data)
+            // Older builds kept apart the two halves of a verse marked on two pages.
+            all = try JSONDecoder().decode([Mark].self, from: data).reduce(into: []) { all, mark in
+                let joins = mark.shape == .underline || mark.shape == .highlight
+                all = joins ? Recognition.adding(mark, to: all, words: []) : all + [mark]
+            }
         } catch {
             // Never write over marks this build cannot read.
             let name = "Marks-\(Int(Date().timeIntervalSince1970)).json"

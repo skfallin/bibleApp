@@ -11,6 +11,14 @@ nonisolated enum Version: String, Codable, CaseIterable, Sendable {
         case .libera: "Bibbia della libertà"
         }
     }
+    /// For the margin of the page.
+    var short: String {
+        switch self {
+        case .riveduta: "Riv."
+        case .diodati: "Diod."
+        case .libera: "Lib."
+        }
+    }
     var year: String {
         switch self {
         case .riveduta: "1927"

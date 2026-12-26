@@ -270,45 +270,40 @@ final class BookView: MTKView {
         guard !here.isEmpty else { return }
         let words = layout.words(on: id.page)
         guard let first = words.first?.spot, let last = words.last?.spot else { return }
-        // Felt tip goes under the ink.
         let own = here.filter { $0.version == version && $0.start <= last && first <= $0.end }
-        for mark in own where mark.shape == .highlight { MarkDrawing.paint(mark, words: words, width: width) }
-        for mark in own where mark.shape != .highlight { MarkDrawing.paint(mark, words: words, width: width) }
-        let others = here.filter { $0.version != version }
-        guard !others.isEmpty else { return }
-        let x = layout.metrics.isLeft(id.page) ? layout.metrics.outer - 8 : width - layout.metrics.outer + 8
-        var seen = -1
-        for word in words where word.spot.word == 0 && word.spot.verse != seen {
-            seen = word.spot.verse
-            if let mark = others.last(where: { falls($0, on: seen) }) { MarkDrawing.paintReminder(mark.ink, at: word, x: x) }
+        let verses = words.map(\.spot.verse).reduce(into: [Int]()) { if $0.last != $1 { $0.append($1) } }
+        let echoes = here.filter { $0.version != version }.compactMap { $0.echo(on: verses, in: version) }
+            .reduce([]) { Recognition.adding($1, to: $0, words: words) }
+        // Felt tip goes under the ink.
+        for felt in [true, false] {
+            for mark in echoes where (mark.shape == .highlight) == felt { MarkDrawing.paint(mark, words: words, width: width, echo: true) }
+            for mark in own where (mark.shape == .highlight) == felt { MarkDrawing.paint(mark, words: words, width: width) }
         }
-    }
-
-    /// Whether a mark made in any version belongs to this verse of the open one.
-    private func falls(_ mark: Mark, on verse: Int) -> Bool {
-        if mark.version == version { return mark.start.verse...mark.end.verse ~= verse }
-        if Numbering.verse(mark.start.verse, book: mark.book, from: mark.version, to: version) == verse { return true }
-        guard let there = Numbering.verse(verse, book: mark.book, from: version, to: mark.version) else { return false }
-        return mark.start.verse...mark.end.verse ~= there
+        let margin = layout.metrics.isLeft(id.page) ? layout.metrics.outer : layout.metrics.inner
+        let begun = Dictionary(grouping: echoes) { echo in words.firstIndex { $0.spot >= echo.start } ?? 0 }
+        for (i, marks) in begun {
+            let versions = Version.allCases.filter { version in marks.contains { $0.version == version } }
+            MarkDrawing.paintOrigins(versions, beside: words[i], margin: margin)
+        }
     }
 
     /// VoiceOver reads the marks after the text of the page.
     private func tellMarks() {
         guard let layout = layout(page.book) else { return }
         // A verse carried over from the page before belongs to that one.
-        let begun = (page.page..<page.page + step).flatMap(layout.words(on:)).filter { $0.spot.word == 0 }.map(\.spot.verse)
+        let spots = (page.page..<page.page + step).flatMap(layout.words(on:)).map(\.spot)
+        let begun = spots.filter { $0.word == 0 }.map(\.verse)
         let whole = layout.verse(at: layout.firstCharacter(of: page.page)).verse
         let visible = (begun.min() ?? whole)...(begun.max() ?? whole)
         if reader.visible != visible { reader.visible = visible }
         let end = NSMaxRange(layout.range(of: min(page.page + step, layout.pageCount) - 1)) - 1
         let first = layout.verse(at: layout.firstCharacter(of: page.page)).verse, last = layout.verse(at: max(end, 0)).verse
+        let verses = Set(spots.map(\.verse)).sorted()
         accessibilityValue = shown.filter { $0.book == books[page.book].code }.compactMap { mark in
             if mark.version == version {
                 return mark.start.verse <= last && first <= mark.end.verse ? "\(mark.kind) \(mark.verses)" : nil
             }
-            guard let here = Numbering.verse(mark.start.verse, book: mark.book, from: mark.version, to: version),
-                  first...last ~= here else { return nil }
-            return "Segno in \(mark.version.name) a \(here.reference(to: here))"
+            return mark.echo(on: verses, in: version).map { "\(mark.kind) \($0.verses) in \(mark.version.name)" }
         }.joined(separator: ", ")
     }
 

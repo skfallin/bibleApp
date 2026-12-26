@@ -98,7 +98,7 @@ Tutte e tre sono di pubblico dominio e stanno dentro l'app.
 
 **Pulizia.** Nella Riveduta 228 versetti contengono indicazioni di numerazione come "(H26-34)". Vanno tolte dal testo mostrato. Un controllo automatico confronta prima e dopo: deve cambiare solo quello.
 
-**Segni e cambio di versione.** Le parole cambiano da una traduzione all'altra, quindi un cerchio non può spostarsi con precisione. Il segno appare completo nella versione in cui è stato fatto; nelle altre, un piccolo richiamo accanto al versetto lo ricorda **(scelta mia)**. Dove la numerazione è diversa serve una tabella di corrispondenza. Se manca la corrispondenza, il richiamo non compare, ma il segno resta nel segnalibro.
+**Segni e cambio di versione.** Le parole cambiano da una traduzione all'altra, quindi un cerchio non può spostarsi con precisione. Il segno appare completo nella versione in cui è stato fatto; nelle altre copre l'intero versetto, con l'evidenziatore più chiaro o una linea tratteggiata, e a margine c'è la sigla della versione d'origine (Riv., Diod., Lib.) **(richiesta del 26/12)**. Dove la numerazione è diversa serve una tabella di corrispondenza. Se manca la corrispondenza, il segno non compare sulla pagina, ma il segno resta nel segnalibro.
 
 ## Approcci per il giro pagina
 
