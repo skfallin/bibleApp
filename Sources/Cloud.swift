@@ -352,6 +352,7 @@ extension Cloud: CKSyncEngineDelegate {
     /// The zone is gone, but not because the reader wanted it so.
     private func rebuild(_ engine: CKSyncEngine) {
         memory.forget()
+        news += 1
         makeZone(engine)
     }
 
