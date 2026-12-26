@@ -61,9 +61,10 @@ private struct ReadingView: View {
             let size = CGSize(width: geometry.size.width + safe.leading + safe.trailing,
                               height: geometry.size.height + safe.top + safe.bottom)
             // The clock takes a side of the screen and leaves a wide margin there, or sits above the page.
-            let column = max(safe.leading, safe.trailing) >= 60
+            let column = BookView.isColumn(max(safe.leading, safe.trailing))
             // The open book has room for the buttons under the clock; elsewhere they take the bottom corner.
             let top = column && BookView.isSpread(size)
+            let split = top && !buttonsFit(under: clockBottom, in: size.height)
             ZStack(alignment: top ? .topTrailing : .bottomTrailing) {
                 Pages(reader: reader, marks: marks, pen: pen, ref: book, covered: panel != nil || !isReady)
                     .accessibilityHidden(panel != nil || !isReady)
@@ -81,10 +82,10 @@ private struct ReadingView: View {
                 // With no column for them, the bar takes the place of the buttons.
                 // They come once the book is open.
                 if isReady, column || !pen.isOn {
-                    buttons(column: column)
-                        .padding(.top, top ? max(clockBottom, 24) : 0)
+                    buttons(column: column, split: split)
+                        .padding(.top, split ? 12 : top ? max(clockBottom, 24) : 0)
                         .padding(.trailing, column ? 26 : 20)
-                        .padding(.bottom, max(isKeyboard(safe.bottom) ? 0 : safe.bottom, column ? 24 : 12))
+                        .padding(.bottom, split ? 12 : max(isKeyboard(safe.bottom) ? 0 : safe.bottom, column ? 24 : 12))
                         .transition(.opacity)
                 }
                 if pen.isOn, panel == nil { penBar(in: size, column: column, bottom: safe.bottom) }
@@ -117,13 +118,13 @@ private struct ReadingView: View {
         let width = BookView.isSpread(size) ? size.width / 2 - 92 : size.width - (column ? 90 : 24)
         return PenBar(pen: pen, marks: marks, closes: !column)
             .frame(maxWidth: min(width, 480))
-            .padding(.trailing, column ? 78 : 12)
+            .padding(.trailing, column ? BookView.column : 12)
             .padding(.bottom, max(bottom, 12) - (column ? 14 : 0))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             .transition(growing(from: .bottomTrailing))
     }
 
-    private func buttons(column: Bool) -> some View {
+    private func buttons(column: Bool, split: Bool) -> some View {
         let layout = column ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
         return layout {
             button(.bookmark, "Segnalibro") {
@@ -131,6 +132,7 @@ private struct ReadingView: View {
             }
             .accessibilityValue(marks.savedPages(reader).isEmpty ? "" : "Pagina salvata")
             textButton
+            if split { Spacer(minLength: 0) }
             Button {
                 show(nil)
                 pen.isOn.toggle()
@@ -211,7 +213,7 @@ private struct ReadingView: View {
         .accessibilityAction(.escape) { show(nil) }
         .padding(.top, column ? 24 : 84)
         .padding(.bottom, isKeyboard(bottom) ? bottom + 12 : column ? 24 : max(bottom, 12) + 56)
-        .padding(.trailing, column ? 78 : 12)
+        .padding(.trailing, column ? BookView.column : 12)
     }
 
     private func growing(from anchor: UnitPoint) -> AnyTransition {
@@ -307,6 +309,11 @@ private struct Appointments: ViewModifier {
 /// The lowest point the system covers at the top of the right margin, where the buttons are.
 nonisolated func clockEnd(_ covered: [CGRect], in size: CGSize) -> CGFloat {
     covered.filter { $0.maxX > size.width - 70 && $0.minY < size.height / 2 }.map(\.maxY).max() ?? 0
+}
+
+/// A phone on its side has the camera halfway down the margin: the four buttons go two above it and two below.
+nonisolated func buttonsFit(under clock: CGFloat, in height: CGFloat) -> Bool {
+    max(clock, 24) + 4 * 44 + 3 * 12 + 24 <= height
 }
 
 private struct Pages: UIViewRepresentable {

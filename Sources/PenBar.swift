@@ -30,30 +30,23 @@ struct PenBar: View {
         .accessibilityLabel("Strumenti della penna")
     }
 
-    /// Each with its name and what it leaves on the paper: a thin line of ink, or a wide stripe of felt.
+    /// Each with what it leaves on the paper: a thin line of ink, or a wide stripe of felt.
     private func tool(_ tool: Tool, _ symbol: String, _ name: String) -> some View {
         let selected = pen.tool == tool
         return Button { pen.tool = tool } label: {
-            VStack(spacing: 2) {
-                Image(systemName: symbol).font(.system(size: 15, weight: .semibold)).frame(height: 18)
-                    .background(alignment: .bottom) {
-                        if tool == .highlighter { sample(pen.ink(of: tool).felt, 9) }
-                    }
-                    .overlay(alignment: .bottom) {
-                        if tool == .pen { sample(pen.ink(of: tool).colour, 2).offset(y: 1) }
-                    }
-                Text(tool == .highlighter ? "Evidenzia" : name)
-                    .font(.system(size: 10, weight: selected ? .bold : .medium))
-            }
-            .foregroundStyle(Color(BookText.ink))
-            .padding(.horizontal, 4)
-            .frame(minWidth: 42, minHeight: 42)
-            .background(Color(BookText.ink).opacity(selected ? 0.13 : 0), in: .rect(cornerRadius: 14))
-            .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Color(BookText.ink), lineWidth: 1.5).opacity(selected ? 1 : 0) }
+            Image(systemName: symbol).font(.system(size: 17, weight: .semibold)).frame(height: 22)
+                .background(alignment: .bottom) {
+                    if tool == .highlighter { sample(pen.ink(of: tool).felt, 10) }
+                }
+                .overlay(alignment: .bottom) {
+                    if tool == .pen { sample(pen.ink(of: tool).colour, 2).offset(y: 1) }
+                }
+                .foregroundStyle(Color(BookText.ink))
+                .frame(width: 42, height: 42)
+                .background(Color(BookText.ink).opacity(selected ? 0.13 : 0), in: .rect(cornerRadius: 14))
+                .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Color(BookText.ink), lineWidth: 1.5).opacity(selected ? 1 : 0) }
         }
-        .buttonStyle(BarButton(most: 80))
-        // The colours give way first: a name cut short tells the two apart no better than an icon.
-        .fixedSize(horizontal: true, vertical: false)
+        .buttonStyle(BarButton())
         .accessibilityLabel(name)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityShowsLargeContentViewer { Image(systemName: symbol); Text(name) }
@@ -99,7 +92,6 @@ struct PenBar: View {
 }
 
 private struct BarButton: ButtonStyle {
-    var most: CGFloat = 44
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
@@ -107,7 +99,7 @@ private struct BarButton: ButtonStyle {
             .opacity(isEnabled ? 1 : 0.3)
             .scaleEffect(configuration.isPressed ? 0.9 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-            .frame(minWidth: 26, maxWidth: most, minHeight: 50)
+            .frame(minWidth: 26, maxWidth: 44, minHeight: 50)
             .contentShape(.rect)
     }
 }

@@ -150,3 +150,19 @@ struct WholeBibleTests {
     let bottom = CGRect(x: 867, y: 600, width: 84, height: 69)
     #expect(clockEnd([left, bottom], in: open.size) == 0)
 }
+
+@MainActor @Test func textKeepsClearOfTheButtons() {
+    // An iPhone 18 Pro on its side: the camera takes less than the buttons do.
+    let phone = BookView.metrics(CGSize(width: 874, height: 402), safe: UIEdgeInsets(top: 0, left: 62, bottom: 20, right: 62))
+    #expect(phone.spread && phone.outer == 78)
+    let duo = BookView.metrics(open.size, safe: UIEdgeInsets(top: 0, left: 0, bottom: 0, right: 84))
+    #expect(duo.outer == 84)
+    let upright = BookView.metrics(CGSize(width: 402, height: 874), safe: UIEdgeInsets(top: 62, left: 0, bottom: 34, right: 0))
+    #expect(upright.outer == 26)
+}
+
+@Test func buttonsGoAroundACameraHalfwayDown() {
+    #expect(buttonsFit(under: 0, in: 402))
+    #expect(!buttonsFit(under: 264, in: 402))
+    #expect(buttonsFit(under: 208, in: 669))
+}

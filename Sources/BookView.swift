@@ -100,16 +100,26 @@ final class BookView: MTKView {
     /// Two facing pages only when the device is open and wide.
     static func isSpread(_ size: CGSize) -> Bool { size.width > size.height && size.width >= 800 }
 
+    /// A side of the screen this wide is taken by the clock or the camera, and holds the buttons too.
+    static func isColumn(_ side: CGFloat) -> Bool { side >= 60 }
+
+    /// From the edge of the screen to what lies beside the column of buttons.
+    static let column: CGFloat = 78
+
+    static func metrics(_ size: CGSize, safe: UIEdgeInsets) -> PageMetrics {
+        let spread = isSpread(size), side = max(safe.left, safe.right)
+        // The buttons reach further in than the camera of most phones.
+        let edge = isColumn(side) ? max(side, column) : side
+        return PageMetrics(
+            size: CGSize(width: spread ? size.width / 2 : size.width, height: size.height), spread: spread,
+            top: max(safe.top, 24) + 30, bottom: max(safe.bottom, 12) + 38,
+            inner: spread ? 34 : max(edge, 26), outer: max(edge, spread ? 34 : 26))
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         guard bounds.width > 0, bounds.height > 0 else { return }
-        let spread = Self.isSpread(bounds.size)
-        let safe = safeAreaInsets
-        let side = max(safe.left, safe.right)
-        let metrics = PageMetrics(
-            size: CGSize(width: spread ? bounds.width / 2 : bounds.width, height: bounds.height), spread: spread,
-            top: max(safe.top, 24) + 30, bottom: max(safe.bottom, 12) + 38,
-            inner: spread ? 34 : max(side, 26), outer: max(side, spread ? 34 : 26))
+        let metrics = Self.metrics(bounds.size, safe: safeAreaInsets)
         guard metrics != self.metrics else { return }
         settle()
         textures = [:]
