@@ -1,9 +1,13 @@
 import CloudKit
+import Observation
 import UIKit
 
 /// Keeps marks and profile the same on every iPhone of the reader, in their own iCloud. The files on the device
 /// come first: without an account the app works the same, and nothing is ever taken away because iCloud is.
-final class Cloud {
+@Observable final class Cloud {
+    /// How the copy in iCloud is doing, for the reader.
+    enum Backup { case off, paused, full, waiting, saved }
+
     /// What the server had when it was last heard. The difference from what is on the device is what there is to send.
     nonisolated struct Memory: Codable {
         var state: CKSyncEngine.State.Serialization?
@@ -25,11 +29,23 @@ final class Cloud {
     nonisolated static let zone = CKRecordZone.ID(zoneName: "Bibbia")
     nonisolated static let profileID = CKRecord.ID(recordName: "profile", zoneID: zone)
 
-    private let marks: Marks
-    private let profile: Profile
-    private let store: Store<Memory>
+    @ObservationIgnored private let marks: Marks
+    @ObservationIgnored private let profile: Profile
+    @ObservationIgnored private let store: Store<Memory>
     private(set) var memory = Memory()
-    private var engine: CKSyncEngine?
+    @ObservationIgnored private var engine: CKSyncEngine?
+    @ObservationIgnored private let container = CKContainer(identifier: "iCloud.com.skfallin.bibbia")
+    /// False when the iPhone has no iCloud account, or keeps it from this app.
+    private var hasAccount = true
+    private var isFull = false
+
+    var backup: Backup {
+        if !hasAccount { return .off }
+        if memory.isPaused { return .paused }
+        // Before the first answer there is no account to have saved anything in.
+        if memory.account != nil, pending.isEmpty { return .saved }
+        return isFull ? .full : .waiting
+    }
 
     init(marks: Marks, profile: Profile, file: URL = .applicationSupportDirectory.appending(path: "Cloud.json")) {
         self.marks = marks
@@ -53,7 +69,7 @@ final class Cloud {
     func start() {
         guard engine == nil, remember() else { return }
         engine = CKSyncEngine(.init(
-            database: CKContainer(identifier: "iCloud.com.skfallin.bibbia").privateCloudDatabase,
+            database: container.privateCloudDatabase,
             stateSerialization: memory.state, delegate: self))
         push()
     }
@@ -64,6 +80,14 @@ final class Cloud {
         guard let engine else { return }
         push()
         Task { try? await engine.fetchChanges() }
+    }
+
+    /// Someone is looking at how the copy is doing: what is left goes now.
+    func check() async {
+        if let status = try? await container.accountStatus() { hasAccount = status != .noAccount && status != .restricted }
+        guard hasAccount, let engine else { return }
+        push()
+        try? await engine.sendChanges()
     }
 
     /// The book closes: the time read goes now, not every ten seconds while reading.
@@ -249,6 +273,7 @@ extension Cloud: CKSyncEngineDelegate {
         // Only these can go again at once: anything else would fail the same way, over and over.
         var again = Set(changes.savedRecords.map(\.recordID)).union(changes.deletedRecordIDs)
         sent(changes.savedRecords, deleted: changes.deletedRecordIDs)
+        isFull = changes.failedRecordSaves.contains { $0.error.code == .quotaExceeded }
         var isZoneGone = false
         for failure in changes.failedRecordSaves {
             let id = failure.record.recordID

@@ -31,6 +31,7 @@ struct BibbiaApp: App {
                     cloud.fetch()
                 }
                 .onChange(of: marks.all) { cloud.push() }
+                .environment(cloud)
         }
     }
 }

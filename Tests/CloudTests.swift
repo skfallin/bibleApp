@@ -127,6 +127,15 @@ struct CloudTests {
         #expect(again.marks.all == [kept])
     }
 
+    @Test func theBackupIsNotSaidToBeSavedBeforeItIs() {
+        let phone = Phone()
+        #expect(phone.cloud.backup == .waiting)
+        phone.marks.change(to: [mark(3016)])
+        Server().sync(phone)
+        // Everything is sent, yet no account has answered.
+        #expect(phone.cloud.pending.isEmpty && phone.cloud.backup == .waiting)
+    }
+
     @Test func whatCannotBeReadIsLeftAlone() {
         let phone = Phone(), one = mark(3016)
         phone.marks.change(to: [one])

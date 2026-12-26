@@ -65,11 +65,24 @@ nonisolated extension Habit {
     }
 }
 
+private extension Cloud.Backup {
+    var text: String {
+        switch self {
+        case .off: "Spenta. Attiva iCloud per Bibbia nelle Impostazioni di iPhone: segni, note e profilo torneranno anche su un altro iPhone."
+        case .paused: "Ferma, perché hai eliminato i dati di Bibbia da iCloud. Riprende quando accedi di nuovo a iCloud."
+        case .full: "Ferma, perché lo spazio su iCloud è finito. Segni e note restano su questo iPhone."
+        case .waiting: "Le ultime modifiche non sono ancora su iCloud. Partono da sole appena possibile."
+        case .saved: "Segni, note e profilo sono al sicuro nel tuo iCloud."
+        }
+    }
+}
+
 struct ProfilePanel: View {
     let profile: Profile
     let pen: Pen
     let open: (Place) -> Void
     let back: () -> Void
+    @Environment(Cloud.self) private var cloud
     @State private var choosesFace = false
     /// nil until iOS has asked.
     @State private var isAllowed: Bool?
@@ -95,6 +108,7 @@ struct ProfilePanel: View {
                     GoalForm(profile: profile)
                     reminders($profile.person.reminders)
                     pencil($pen.pencilOnly)
+                    backup
                     licence
                 }
                 .padding(.horizontal, 20)
@@ -105,6 +119,7 @@ struct ProfilePanel: View {
         .foregroundStyle(Color(BookText.ink))
         .accessibilityAction(.escape, back)
         .task(id: phase) { isAllowed = await Reminders.isAllowed }
+        .task(id: phase) { if phase == .active { await cloud.check() } }
     }
 
     private var face: some View {
@@ -153,6 +168,16 @@ struct ProfilePanel: View {
                 .font(.footnote)
                 .foregroundStyle(Color(BookText.ink).opacity(0.75))
         }
+    }
+
+    private var backup: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Copia su iCloud").font(.book(19))
+            Text(cloud.backup.text)
+                .font(.footnote)
+                .foregroundStyle(Color(BookText.ink).opacity(0.75))
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private var licence: some View {
