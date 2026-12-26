@@ -1,0 +1,118 @@
+import SwiftUI
+
+/// Pick a book, then a chapter.
+struct IndexPanel: View {
+    let reader: Reader
+    let close: () -> Void
+    @State private var part: Part
+    @State private var opened: Book?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(reader: Reader, close: @escaping () -> Void) {
+        self.reader = reader
+        self.close = close
+        let part = reader.version.parts.first { $0.books.contains { $0.code == reader.place.book } } ?? .old
+        _part = State(initialValue: part)
+        _opened = State(initialValue: part.books.first { $0.code == reader.place.book && $0.chapters > 1 })
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Picker("Parte della Bibbia", selection: $part) {
+                ForEach(reader.version.parts, id: \.self) { Text($0.short).accessibilityLabel($0.name).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .padding(16)
+            ScrollViewReader { scroll in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(part.books, id: \.self) { book in row(book, scroll) }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 16)
+                }
+                .onAppear { showPlace(scroll) }
+                // Another part starts from its first book.
+                .id(part)
+            }
+        }
+    }
+
+    private static let chapters = "chapters"
+    private var currentChapter: Int { max(1, reader.place.verse / 1000) }
+
+    private func showPlace(_ scroll: ScrollViewProxy) {
+        guard let book = part.books.first(where: { $0.code == reader.place.book }) else { return }
+        scroll.scrollTo(book, anchor: .top)
+        // Deep in a long book the chapter would be below the card. The same share of grid and card meet, so it lands in view.
+        if opened == book, currentChapter > 30 {
+            Task { scroll.scrollTo(Self.chapters, anchor: UnitPoint(x: 0, y: Double(currentChapter) / Double(book.chapters))) }
+        }
+    }
+
+    @ViewBuilder private func row(_ book: Book, _ scroll: ScrollViewProxy) -> some View {
+        let current = book.code == reader.place.book
+        Button {
+            if book.chapters == 1 { return open(book, 1) }
+            withAnimation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0)) {
+                opened = opened == book ? nil : book
+                // A long list closing above would carry this one out of sight.
+                if opened == book { scroll.scrollTo(book, anchor: .top) }
+            }
+        } label: {
+            HStack {
+                Text(book.name)
+                    .font(.custom("IowanOldStyle-Roman", size: 19, relativeTo: .body))
+                    .foregroundStyle(Color(current ? BookText.accent : BookText.ink))
+                Spacer()
+                if book.chapters > 1 {
+                    Image(systemName: "chevron.down")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Color(BookText.ink).opacity(0.55))
+                        .rotationEffect(.degrees(opened == book ? 180 : 0))
+                }
+            }
+            .frame(minHeight: 46)
+            .contentShape(.rect)
+        }
+        .buttonStyle(PressedRow())
+        .accessibilityValue(current ? "Libro aperto" : "")
+        .accessibilityHint(book.chapters == 1 ? "Apre il libro" : opened == book ? "Nasconde i capitoli" : "Mostra i capitoli")
+        if opened == book {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 48), spacing: 4)], spacing: 4) {
+                ForEach(1...book.chapters, id: \.self) { chapter(book, $0) }
+            }
+            .id(Self.chapters)
+            .padding(.bottom, 12)
+            .transition(.opacity)
+        }
+    }
+
+    private func chapter(_ book: Book, _ number: Int) -> some View {
+        let current = book.code == reader.place.book && number == currentChapter
+        return Button { open(book, number) } label: {
+            Text("\(number)")
+                .font(.custom("IowanOldStyle-Roman", size: 17, relativeTo: .body))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .foregroundStyle(current ? Color.white : Color(BookText.ink))
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(Color(current ? BookText.accent : BookText.ink).opacity(current ? 1 : 0.06), in: .rect(cornerRadius: 12))
+        }
+        .buttonStyle(PressedRow())
+        .accessibilityLabel("\(book.singular) \(number)")
+        .accessibilityAddTraits(current ? .isSelected : [])
+    }
+
+    private func open(_ book: Book, _ chapter: Int) {
+        reader.place = Place(book: book.code, verse: chapter * 1000 + 1)
+        close()
+    }
+}
+
+struct PressedRow: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.5 : 1)
+    }
+}
