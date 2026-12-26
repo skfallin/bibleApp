@@ -5,10 +5,11 @@ struct BibbiaApp: App {
     @State private var reader = Reader()
     @State private var marks = Marks()
     @State private var pen = Pen()
+    @State private var profile = Profile()
 
     var body: some Scene {
         WindowGroup {
-            ReadingView(reader: reader, marks: marks, pen: pen)
+            ReadingView(reader: reader, marks: marks, pen: pen, profile: profile)
                 .preferredColorScheme(.light)
         }
     }
@@ -21,6 +22,8 @@ private struct ReadingView: View {
     let reader: Reader
     let marks: Marks
     let pen: Pen
+    let profile: Profile
+    @State private var book = BookRef()
     @State private var panel: Panel?
     /// Where the clock's column ends. It grows when a timer or another activity joins the clock.
     @State private var clockBottom: CGFloat = 0
@@ -36,7 +39,8 @@ private struct ReadingView: View {
             // The open book has room for the buttons under the clock; elsewhere they take the bottom corner.
             let top = column && BookView.isSpread(size)
             ZStack(alignment: top ? .topTrailing : .bottomTrailing) {
-                Pages(reader: reader, marks: marks, pen: pen, covered: panel != nil)
+                Pages(reader: reader, marks: marks, pen: pen, ref: book, covered: panel != nil || !isReady)
+                    .accessibilityHidden(panel != nil || !isReady)
                 Color(BookText.ink).opacity(panel == nil ? 0 : 0.12)
                     .onTapGesture {
                         // The first tap only puts the keyboard away.
@@ -49,7 +53,8 @@ private struct ReadingView: View {
                 bookmark(in: size, column: column, bottom: safe.bottom)
                 card(in: size, column: column, top: top, bottom: safe.bottom)
                 // With no column for them, the bar takes the place of the buttons.
-                if column || !pen.isOn {
+                // They come once the book is open.
+                if isReady, column || !pen.isOn {
                     buttons(column: column)
                         .padding(.top, top ? max(clockBottom, 24) : 0)
                         .padding(.trailing, column ? 26 : 20)
@@ -59,6 +64,7 @@ private struct ReadingView: View {
                 if pen.isOn, panel == nil { penBar(in: size, column: column, bottom: safe.bottom) }
             }
             .frame(width: size.width, height: size.height)
+            .animation(.easeOut(duration: 0.3), value: isReady)
             .ignoresSafeArea()
             .onGeometryChange(for: CGFloat.self) { page in
                 clockEnd(page.reservedRegions(kind: .occlusion).map(\.frame), in: page.size)
@@ -67,10 +73,14 @@ private struct ReadingView: View {
             }
         }
         .background(Color(BookLayout.paper))
+        .overlay { if !isReady { FirstRun(profile: profile, pen: pen, book: book) } }
+        .modifier(Appointments(profile: profile, isOpen: isReady && panel == nil))
         // What was drawn last time is no longer a slip to take back.
         .onChange(of: pen.isOn) { marks.forgetPast() }
         .animation(motion, value: pen.isOn)
     }
+
+    private var isReady: Bool { profile.person.isReady }
 
     private var motion: Animation { reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.3, bounce: 0) }
 
@@ -145,7 +155,7 @@ private struct ReadingView: View {
         Group {
             switch panel {
             case .index:
-                IndexPanel(reader: reader) { show(nil) }
+                IndexPanel(reader: reader, profile: profile) { show(nil) }
                     .frame(width: width)
                     .modifier(Card())
                     .transition(growing(from: top ? UnitPoint(x: 1, y: 0.25) : .bottomTrailing))
@@ -160,7 +170,7 @@ private struct ReadingView: View {
         }
         .accessibilityAction(.escape) { show(nil) }
         .padding(.top, column ? 24 : 84)
-        .padding(.bottom, column ? 24 : max(bottom, 12) + 56)
+        .padding(.bottom, isKeyboard(bottom) ? bottom + 12 : column ? 24 : max(bottom, 12) + 56)
         .padding(.trailing, column ? 78 : 12)
     }
 
@@ -173,6 +183,45 @@ private struct ReadingView: View {
     }
 }
 
+/// Counts the time spent on the pages and keeps the reminders in step with it.
+private struct Appointments: ViewModifier {
+    private struct Plan: Equatable {
+        var goal: Goal
+        var isOn: Bool
+        var isKept: Bool
+        var isActive: Bool
+    }
+
+    let profile: Profile
+    /// The pages are in sight, with no card over them.
+    let isOpen: Bool
+    @Environment(\.scenePhase) private var phase
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: isOpen && phase == .active) {
+                guard isOpen, phase == .active else { return }
+                while !Task.isCancelled {
+                    let day = Day.of(.now), start = ContinuousClock.now
+                    // Cut short when the book closes: the seconds so far still count.
+                    try? await Task.sleep(for: .seconds(10))
+                    let time = (ContinuousClock.now - start) / .seconds(1)
+                    profile.person.habit.add(min(time, 15), on: day)
+                }
+            }
+            .onChange(of: plan, initial: true) { _, plan in
+                Reminders.plan(plan.isOn ? profile.person.habit : nil)
+                if plan.isActive { Reminders.clear() }
+            }
+    }
+
+    private var plan: Plan {
+        let person = profile.person
+        return Plan(goal: person.habit.goal, isOn: person.isReady && person.reminders,
+                    isKept: person.habit.isKept(on: Day.of(.now)), isActive: phase == .active)
+    }
+}
+
 /// The lowest point the system covers at the top of the right margin, where the buttons are.
 nonisolated func clockEnd(_ covered: [CGRect], in size: CGSize) -> CGFloat {
     covered.filter { $0.maxX > size.width - 70 && $0.minY < size.height / 2 }.map(\.maxY).max() ?? 0
@@ -182,9 +231,14 @@ private struct Pages: UIViewRepresentable {
     let reader: Reader
     let marks: Marks
     let pen: Pen
+    let ref: BookRef
     let covered: Bool
 
-    func makeUIView(context: Context) -> BookView { BookView(reader: reader, marks: marks, pen: pen) }
+    func makeUIView(context: Context) -> BookView {
+        let view = BookView(reader: reader, marks: marks, pen: pen)
+        ref.view = view
+        return view
+    }
 
     func updateUIView(_ view: BookView, context: Context) {
         // Reading them here is what makes SwiftUI call back when they change.

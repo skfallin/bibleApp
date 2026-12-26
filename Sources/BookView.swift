@@ -9,30 +9,13 @@ struct PageID: Hashable {
 
 /// The open book: shows pages, lets a finger turn them and a pen write on them.
 final class BookView: MTKView {
-    // Keep in step with Shaders.metal.
-    private struct Uniforms {
-        var page = SIMD2<Float>.zero
-        var normal = SIMD2<Float>(1, 0)
-        var tangent = SIMD2<Float>.zero
-        var origin = SIMD2<Float>.zero
-        var originX: Float = 0
-        var radius: Float = 0
-        var maxRadius: Float = 1
-        var side: Float = 1
-        var corner: Float = 38
-        var pixel: Float = 1
-        var crease: Float = 1
-        var turning: Float = 0
-    }
-
     private let reader: Reader
     private let marks: Marks
     private let pen: Pen
     private var version: Version
     private var textSize: Double
     private var books: [Book]
-    private let queue: MTLCommandQueue
-    private let pipeline: MTLRenderPipelineState
+    private let renderer = FoldRenderer()
     private var metrics: PageMetrics?
     /// This book and its neighbours, per shape of the device, so folding back and forth paginates only once.
     private var layouts: [PageMetrics: [Int: BookLayout]] = [:]
@@ -68,12 +51,6 @@ final class BookView: MTKView {
     private var lastPencil: TimeInterval = -1
 
     init(reader: Reader, marks: Marks, pen: Pen) {
-        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue(),
-              let library = device.makeDefaultLibrary() else { fatalError("Metal is required") }
-        let descriptor = MTLRenderPipelineDescriptor()
-        descriptor.vertexFunction = library.makeFunction(name: "bookVertex")
-        descriptor.fragmentFunction = library.makeFunction(name: "bookFragment")
-        descriptor.colorAttachments[0].pixelFormat = .bgra8Unorm
         self.reader = reader
         self.marks = marks
         self.pen = pen
@@ -82,13 +59,8 @@ final class BookView: MTKView {
         textSize = reader.size
         books = reader.version.books
         anchor = reader.place
-        self.queue = queue
-        pipeline = try! device.makeRenderPipelineState(descriptor: descriptor)
-        super.init(frame: .zero, device: device)
-        colorPixelFormat = .bgra8Unorm
-        (layer as? CAMetalLayer)?.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
-        isPaused = true
-        enableSetNeedsDisplay = true
+        super.init(frame: .zero, device: renderer.device)
+        renderer.prepare(self)
         isMultipleTouchEnabled = true
         layer.addSublayer(wet)
         isAccessibilityElement = true
@@ -274,25 +246,15 @@ final class BookView: MTKView {
     }
 
     private func render(_ id: PageID, scale: CGFloat) -> MTLTexture? {
-        guard let layout = layout(id.book), let device else { return nil }
-        let w = Int((layout.metrics.size.width * scale).rounded()), h = Int((layout.metrics.size.height * scale).rounded())
-        guard let context = CGContext(
-            data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
-            space: CGColorSpace(name: CGColorSpace.sRGB)!,
-            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
-            let data = context.data else { return nil }
-        context.translateBy(x: 0, y: CGFloat(h))
-        context.scaleBy(x: scale, y: -scale)
-        UIGraphicsPushContext(context)
-        layout.draw(page: id.page)
-        paintMarks(on: id, layout)
-        UIGraphicsPopContext()
-        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
-        guard let texture = device.makeTexture(descriptor: descriptor) else { return nil }
-        texture.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: data, bytesPerRow: w * 4)
-        return texture
+        guard let layout = layout(id.book) else { return nil }
+        return renderer.texture(layout.metrics.size, scale: scale) {
+            layout.draw(page: id.page)
+            paintMarks(on: id, layout)
+        }
     }
+
+    /// The pages in sight as they lie on the book, for the first run that turns onto them.
+    func visiblePages() -> [MTLTexture] { metrics == nil ? [] : (0..<step).compactMap { texture(neighbour($0)) } }
 
     // MARK: Marks
 
@@ -379,51 +341,11 @@ final class BookView: MTKView {
     // MARK: Drawing
 
     override func draw(_ rect: CGRect) {
-        guard let m = metrics, let pass = currentRenderPassDescriptor, let drawable = currentDrawable,
-              let buffer = queue.makeCommandBuffer(), let encoder = buffer.makeRenderCommandEncoder(descriptor: pass)
-        else { return }
-        var u = Uniforms()
-        u.page = SIMD2(Float(m.size.width), Float(m.size.height))
-        u.originX = m.spread ? Float(m.size.width) : 0
-        u.pixel = Float(1 / (contentScaleFactor * zoom.scale))
-        u.origin = SIMD2(Float(zoom.origin.x), Float(zoom.origin.y))
-        u.crease = m.spread ? 1 : 0.35
-        u.maxRadius = maxRadius
-
-        // Distances from this page in the order the shader wants them: still, front, back, under.
-        var order: [Int?] = m.spread ? [0, 1, 2, 3] : [0, 0, nil, 1]
-        if let turn {
-            if turn.direction == .backward {
-                order = m.spread ? [1, 0, -1, -2] : [0, -1, nil, 0]
-            }
-            u.side = turn.side
-            let held = Fold.clamp(finger: turn.finger, edge: turn.edge, height: u.page.y, maxRadius: maxRadius)
-            if let fold = Fold.make(edge: turn.edge, finger: held, height: u.page.y, maxRadius: maxRadius) {
-                u.normal = fold.normal
-                u.tangent = fold.tangent
-                u.radius = fold.radius
-                u.turning = 1
-            }
+        guard let metrics else { return }
+        renderer.draw(in: self, page: metrics.size, spread: metrics.spread, zoom: zoom, turn: turn) {
+            texture($0.flatMap(neighbour))
         }
-
-        encoder.setRenderPipelineState(pipeline)
-        encoder.setFragmentBytes(&u, length: MemoryLayout<Uniforms>.stride, index: 0)
-        for (i, p) in order.enumerated() where u.turning > 0 || i < 2 {
-            // A lone sheet has a blank back.
-            encoder.setFragmentTexture(texture(p.flatMap(neighbour)), index: i)
-        }
-        if u.turning == 0 {
-            let filler = texture(order[1].flatMap(neighbour))
-            encoder.setFragmentTexture(filler, index: 2)
-            encoder.setFragmentTexture(filler, index: 3)
-        }
-        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-        encoder.endEncoding()
-        buffer.present(drawable)
-        buffer.commit()
     }
-
-    private var maxRadius: Float { Float((metrics?.size.width ?? 400) * 0.07) }
 
     // MARK: Turning
 

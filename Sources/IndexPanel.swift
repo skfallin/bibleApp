@@ -3,13 +3,16 @@ import SwiftUI
 /// Pick a book, then a chapter.
 struct IndexPanel: View {
     let reader: Reader
+    let profile: Profile
     let close: () -> Void
     @State private var part: Part
     @State private var opened: Book?
+    @State private var showsProfile = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(reader: Reader, close: @escaping () -> Void) {
+    init(reader: Reader, profile: Profile, close: @escaping () -> Void) {
         self.reader = reader
+        self.profile = profile
         self.close = close
         let part = reader.version.parts.first { $0.books.contains { $0.code == reader.place.book } } ?? .old
         _part = State(initialValue: part)
@@ -17,7 +20,27 @@ struct IndexPanel: View {
     }
 
     var body: some View {
+        // The index stays where it was, for when the profile closes.
+        ZStack {
+            index.opacity(showsProfile ? 0 : 1).accessibilityHidden(showsProfile)
+            if showsProfile { ProfilePanel(profile: profile) { show(false) }.transition(.opacity) }
+        }
+    }
+
+    private func show(_ profile: Bool) {
+        withAnimation(.easeOut(duration: 0.2)) { showsProfile = profile } completion: {
+            UIAccessibility.post(notification: .screenChanged, argument: nil)
+        }
+    }
+
+    private var index: some View {
         VStack(spacing: 0) {
+            Button { show(true) } label: { ProfileRow(profile: profile) }
+                .buttonStyle(PressedRow())
+                .accessibilityElement(children: .combine)
+                .accessibilityHint("Apre il profilo")
+                .padding(.horizontal, 20)
+                .padding(.top, 14)
             Picker("Parte della Bibbia", selection: $part) {
                 ForEach(reader.version.parts, id: \.self) { Text($0.short).accessibilityLabel($0.name).tag($0) }
             }

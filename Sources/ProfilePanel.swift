@@ -1,0 +1,156 @@
+import SwiftUI
+
+/// Who reads and how it is going, at the top of the index.
+struct ProfileRow: View {
+    let profile: Profile
+    @Environment(\.scenePhase) private var phase
+
+    var body: some View {
+        let person = profile.person
+        let name = person.name.trimmingCharacters(in: .whitespaces)
+        // Coming back the day after, the row says today's things.
+        let _ = phase
+        HStack(spacing: 12) {
+            Avatar(id: person.avatar).frame(width: 48, height: 48)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name.isEmpty ? "Il tuo profilo" : name).font(.book(19)).lineLimit(2)
+                Text(person.habit.status(on: Day.of(.now)))
+                    .font(.footnote)
+                    .foregroundStyle(Color(BookText.ink).opacity(0.75))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            VStack(spacing: 0) {
+                Text("\(person.habit.streak(on: Day.of(.now)))").font(.book(24, .title2)).monospacedDigit()
+                Text("di fila").font(.caption).foregroundStyle(Color(BookText.ink).opacity(0.75))
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(person.habit.streakText(on: Day.of(.now)))
+            Image(systemName: "chevron.right")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Color(BookText.ink).opacity(0.55))
+        }
+        .foregroundStyle(Color(BookText.ink))
+        .multilineTextAlignment(.leading)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .contentShape(.rect)
+    }
+}
+
+nonisolated extension Habit {
+    func status(on today: Int) -> String {
+        let read = Int((seconds[today] ?? 0) / 60)
+        if !isKept(on: today), next(on: today) == today || read > 0 {
+            return "Oggi: \(min(read, goal.minutes)) di \(goal.minutes) minuti"
+        }
+        return "Prossimo: \(Day.name(next(on: today), from: today)) \(goal.atTime)"
+    }
+
+    /// When it begins, for who is choosing the goal.
+    func opening(at date: Date) -> String {
+        let today = Day.of(date), first = next(on: today)
+        let now = Calendar.current.dateComponents([.hour, .minute], from: date)
+        let isLate = first == today && now.hour! * 60 + now.minute! >= goal.hour * 60 + goal.minute
+        return isLate
+            ? "Comincia oggi, hai fino a mezzanotte: \(goal.minutes) minuti, \(goal.rhythm)."
+            : "Comincia \(Day.name(first, from: today)) \(goal.atTime): \(goal.minutes) minuti, \(goal.rhythm). Vale a qualsiasi ora di quel giorno."
+    }
+
+    func streakText(on today: Int) -> String {
+        switch streak(on: today) {
+        case 0: "La serie comincia dal prossimo appuntamento"
+        case 1: "1 appuntamento mantenuto"
+        case let n: "\(n) appuntamenti di fila"
+        }
+    }
+}
+
+struct ProfilePanel: View {
+    let profile: Profile
+    let back: () -> Void
+    @State private var choosesFace = false
+    /// nil until iOS has asked.
+    @State private var isAllowed: Bool?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        @Bindable var profile = profile
+        VStack(alignment: .leading, spacing: 0) {
+            Button(action: back) {
+                Label("Indice", systemImage: "chevron.left").font(.body.weight(.medium)).frame(minHeight: 44).contentShape(.rect)
+            }
+            .buttonStyle(PressedRow())
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    face
+                    if choosesFace { AvatarGrid(profile: profile).transition(.opacity) }
+                    GoalForm(profile: profile)
+                    reminders($profile.person.reminders)
+                    licence
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 20)
+            }
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .foregroundStyle(Color(BookText.ink))
+        .accessibilityAction(.escape, back)
+        .task(id: phase) { isAllowed = await Reminders.isAllowed }
+    }
+
+    private var face: some View {
+        HStack(spacing: 14) {
+            Button {
+                withAnimation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0)) { choosesFace.toggle() }
+            } label: {
+                Avatar(id: profile.person.avatar, isAlive: true).frame(width: 92, height: 92).contentShape(.rect)
+            }
+            .buttonStyle(PressedRow())
+            .accessibilityLabel("Cambia volto")
+            .accessibilityValue(Avatars.all.first { $0.id == profile.person.avatar }?.name ?? "")
+            VStack(alignment: .leading, spacing: 6) {
+                NameField(profile: profile)
+                Text(profile.person.habit.streakText(on: Day.of(.now)))
+                    .font(.subheadline)
+                    .foregroundStyle(Color(BookText.ink).opacity(0.8))
+            }
+        }
+    }
+
+    @ViewBuilder private func reminders(_ isOn: Binding<Bool>) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle(isOn: isOn) { Text("Promemoria").font(.book(19)) }
+                .tint(Color(BookText.accent))
+                .onChange(of: isOn.wrappedValue) { _, on in
+                    if on { Task { isAllowed = await Reminders.ask() } }
+                }
+            if isOn.wrappedValue, isAllowed == false {
+                Text("iPhone non lascia passare le notifiche di questa app. La serie si conta lo stesso.")
+                    .font(.footnote)
+                    .foregroundStyle(Color(BookText.ink).opacity(0.75))
+                Button("Apri Impostazioni") {
+                    if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+                }
+                .buttonStyle(Chip(selected: false))
+            }
+        }
+    }
+
+    private var licence: some View {
+        DisclosureGroup {
+            Text(Avatars.file("LICENSE", "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "")
+                .font(.caption)
+                .padding(.top, 8)
+        } label: {
+            Text("Volti di Winkfold, © 2026 Aditya (adityakodez), licenza MIT")
+                .font(.footnote)
+                .multilineTextAlignment(.leading)
+        }
+        .tint(Color(BookText.ink).opacity(0.75))
+        .foregroundStyle(Color(BookText.ink).opacity(0.75))
+    }
+}
