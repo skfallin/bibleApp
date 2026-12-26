@@ -3,15 +3,18 @@ import Testing
 import UIKit
 @testable import Bibbia
 
-struct BookTextTests {
-    @Test func removesOnlyNumberingNotes() {
-        #expect(BookText.clean("(H26-34) Esse furon cagione") == "Esse furon cagione")
-        #expect(BookText.clean("fra me e te. (H24-1) Poi Davide") == "fra me e te. Poi Davide")
-        #expect(BookText.clean("Rabbì (che, interpretato, vuol dire: Maestro)") == "Rabbì (che, interpretato, vuol dire: Maestro)")
-    }
+let john = Book.new[3]
 
-    @Test func pagesCoverTheWholeBookOnce() throws {
-        let text = try BookText.load(name: "Giovanni", resource: "riv-43")
+/// A reader that leaves the app's own settings alone.
+func reader(_ book: String = "JOH", _ verse: Int = 1001) -> Reader {
+    let reader = Reader(defaults: UserDefaults(suiteName: UUID().uuidString)!)
+    reader.place = Place(book: book, verse: verse)
+    return reader
+}
+
+struct BookTextTests {
+    @Test func pagesCoverTheWholeBookOnce() {
+        let text = BookText.load(john, .riveduta)
         for (width, spread) in [(475.5, true), (466.0, false)] {
             let layout = BookLayout(text: text, title: "Giovanni", metrics: PageMetrics(
                 size: CGSize(width: width, height: 669), spread: spread, top: 54, bottom: 50, inner: 34, outer: 34))
@@ -26,8 +29,8 @@ struct BookTextTests {
         }
     }
 
-    @Test func verseNumbersStayWithTheirVerse() throws {
-        let text = try BookText.load(name: "Giovanni", resource: "riv-43")
+    @Test func verseNumbersStayWithTheirVerse() {
+        let text = BookText.load(john, .riveduta)
         let layout = BookLayout(text: text, title: "Giovanni", metrics: PageMetrics(
             size: CGSize(width: 475.5, height: 669), spread: true, top: 54, bottom: 50, inner: 34, outer: 84))
         var stranded: [String] = []
@@ -213,8 +216,7 @@ private final class Hand: UIEvent {
 
 struct BookViewTests {
     private func book() -> BookView {
-        let text = NSAttributedString(string: String(repeating: "Nel principio era la Parola. ", count: 400))
-        let view = BookView(text: text, title: "Giovanni")
+        let view = BookView(reader: reader())
         view.frame = CGRect(x: 0, y: 0, width: 951, height: 669)
         view.layoutIfNeeded()
         return view
@@ -291,8 +293,7 @@ struct BookViewTests {
     @Test func leavingTheAppPutsTheSheetDown() {
         UserDefaults.standard.set("forward,900,560,600,480", forKey: "pose")
         defer { UserDefaults.standard.removeObject(forKey: "pose") }
-        let text = NSAttributedString(string: String(repeating: "Nel principio era la Parola. ", count: 400))
-        let view = BookView(text: text, title: "Giovanni")
+        let view = BookView(reader: reader())
         view.frame = CGRect(x: 0, y: 0, width: 951, height: 669)
         view.layoutIfNeeded()
         #expect(view.turn != nil)

@@ -2,28 +2,36 @@ import UIKit
 
 extension NSAttributedString.Key {
     /// Chapter * 1000 + verse.
-    static let verse = NSAttributedString.Key("bibbia.verse")
+    nonisolated static let verse = NSAttributedString.Key("bibbia.verse")
 }
 
-enum BookText {
+nonisolated enum BookText {
     static let ink = UIColor(red: 0.17, green: 0.13, blue: 0.10, alpha: 1)
     static let accent = UIColor(red: 0.58, green: 0.25, blue: 0.17, alpha: 1)
 
-    /// Removes the source file's numbering notes, such as "(H26-34)".
-    static func clean(_ verse: String) -> String {
-        verse.replacing(/\s*\([HG]\d+-\d+\)\s*/, with: " ").trimmingCharacters(in: .whitespaces)
+    /// Chapters of verses. A verse this edition leaves out is empty.
+    static func verses(_ book: Book, _ version: Version) -> [[String]] {
+        // Bundled with the app: a missing file is a build error, not a runtime condition.
+        let url = Bundle.main.url(forResource: book.code, withExtension: "json", subdirectory: "Bible/\(version.rawValue)")!
+        return try! JSONDecoder().decode([[String]].self, from: Data(contentsOf: url))
     }
 
-    static func load(name: String, resource: String, size: CGFloat = 18) throws -> NSAttributedString {
-        guard let url = Bundle.main.url(forResource: resource, withExtension: "json") else {
-            throw CocoaError(.fileNoSuchFile)
-        }
-        let chapters = try JSONDecoder().decode([[String]].self, from: Data(contentsOf: url))
-        return compose(name: name, chapters: chapters, size: size)
+    static func load(_ book: Book, _ version: Version, size: CGFloat = 18) -> NSAttributedString {
+        compose(name: book.name, chapters: verses(book, version), size: size, marksAddedWords: version == .diodati)
     }
 
-    static func compose(name: String, chapters: [[String]], size: CGFloat) -> NSAttributedString {
+    /// Diodati puts the words he added for clarity in brackets; printed editions set them in italics.
+    static func words(_ verse: String, marksAddedWords: Bool) -> [(text: String, added: Bool)] {
+        guard marksAddedWords else { return [(verse, false)] }
+        return verse.split(separator: "[", omittingEmptySubsequences: false).enumerated().flatMap { i, part -> [(text: String, added: Bool)] in
+            guard i > 0, let end = part.firstIndex(of: "]") else { return [(String(part), false)] }
+            return [(String(part[..<end]), true), (String(part[part.index(after: end)...]), false)]
+        }.filter { !$0.text.isEmpty }
+    }
+
+    static func compose(name: String, chapters: [[String]], size: CGFloat, marksAddedWords: Bool = false) -> NSAttributedString {
         let font = UIFont(name: "IowanOldStyle-Roman", size: size) ?? .systemFont(ofSize: size)
+        let italic = UIFont(name: "IowanOldStyle-Italic", size: size) ?? .italicSystemFont(ofSize: size)
         let display = UIFont(name: "IowanOldStyle-Roman", size: size * 2) ?? font
         let numeral = UIFont(name: "IowanOldStyle-Bold", size: size * 0.6) ?? font
 
@@ -45,7 +53,7 @@ enum BookText {
             let first = (c + 1) * 1000 + 1
             out.append(NSAttributedString(string: "\(c + 1)\n", attributes: [
                 .font: font.withSize(size * 1.45), .foregroundColor: accent, .paragraphStyle: heading, .verse: first]))
-            for (v, verse) in verses.enumerated() {
+            for (v, verse) in verses.enumerated() where !verse.isEmpty {
                 let id = first + v
                 if v > 0 {
                     // Narrow no-break space keeps the number with its first word.
@@ -53,10 +61,14 @@ enum BookText {
                         .font: numeral, .foregroundColor: accent, .baselineOffset: size * 0.32,
                         .paragraphStyle: body, .verse: id]))
                 }
-                out.append(NSAttributedString(string: clean(verse) + (v == verses.count - 1 ? "\n" : " "), attributes: [
-                    .font: font, .foregroundColor: ink, .paragraphStyle: body, .verse: id,
-                    .languageIdentifier: "it"]))
+                for part in words(verse, marksAddedWords: marksAddedWords) + [(" ", false)] {
+                    out.append(NSAttributedString(string: part.text, attributes: [
+                        .font: part.added ? italic : font, .foregroundColor: ink, .paragraphStyle: body, .verse: id,
+                        .languageIdentifier: "it"]))
+                }
             }
+            // The chapter's last space becomes the end of its paragraph.
+            out.mutableString.replaceCharacters(in: NSRange(location: out.length - 1, length: 1), with: "\n")
         }
         return out
     }

@@ -1,6 +1,6 @@
 import UIKit
 
-struct PageMetrics: Hashable {
+nonisolated struct PageMetrics: Hashable {
     var size: CGSize
     /// Two facing pages, or one on its own.
     var spread: Bool
@@ -19,7 +19,7 @@ struct PageMetrics: Hashable {
 }
 
 /// TextKit alone would leave "45-" or "E-" at the end of a line.
-private final class Hyphenation: NSObject, NSLayoutManagerDelegate {
+nonisolated private final class Hyphenation: NSObject, NSLayoutManagerDelegate {
     func layoutManager(_ manager: NSLayoutManager, shouldBreakLineByHyphenatingBeforeCharacterAt i: Int) -> Bool {
         guard let text = manager.textStorage?.string as NSString?, i >= 2, i + 2 <= text.length else { return false }
         return text.substring(with: NSRange(location: i - 2, length: 4)).allSatisfy(\.isLetter)
@@ -27,7 +27,8 @@ private final class Hyphenation: NSObject, NSLayoutManagerDelegate {
 }
 
 /// Splits a text into pages and draws them.
-final class BookLayout {
+/// Built away from the main thread, then only read on it.
+nonisolated final class BookLayout: @unchecked Sendable {
     static let paper = UIColor(red: 0.955, green: 0.918, blue: 0.862, alpha: 1)
 
     let metrics: PageMetrics
@@ -43,7 +44,6 @@ final class BookLayout {
         storage = NSTextStorage(attributedString: text)
         manager.delegate = hyphenation
         storage.addLayoutManager(manager)
-        // shortcut: lays out the whole book at once, paginate lazily if Psalms opens slowly.
         repeat {
             let container = NSTextContainer(size: metrics.textSize)
             container.lineFragmentPadding = 0
@@ -60,6 +60,25 @@ final class BookLayout {
     func page(containing character: Int) -> Int {
         max(0, (ranges.firstIndex { $0.location > character } ?? ranges.count) - 1)
     }
+
+    func verse(at character: Int) -> (verse: Int, offset: Int) {
+        guard let verse = storage.attribute(.verse, at: character, effectiveRange: nil) as? Int else { return (0, 0) }
+        return (verse, character - self.character(of: verse, offset: 0))
+    }
+
+    /// A verse this text does not have leads to the next one.
+    func character(of verse: Int, offset: Int) -> Int {
+        // The title comes before every verse.
+        guard verse > 0 else { return 0 }
+        var found = storage.length - 1
+        storage.enumerateAttribute(.verse, in: NSRange(location: 0, length: storage.length)) { value, range, stop in
+            guard let value = value as? Int, value >= verse else { return }
+            found = range.location + (value == verse ? min(offset, range.length - 1) : 0)
+            stop.pointee = true
+        }
+        return found
+    }
+
     func text(of page: Int) -> String {
         ranges.indices.contains(page) ? (storage.string as NSString).substring(with: ranges[page]) : ""
     }
