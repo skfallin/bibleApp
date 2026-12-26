@@ -219,7 +219,7 @@ final class BookView: MTKView {
         BookLayout(text: BookText.load(book, version, size: size, look: look), title: book.singular, metrics: metrics, look: look)
     }
 
-    private func layout(_ book: Int) -> BookLayout? {
+    func layout(_ book: Int) -> BookLayout? {
         guard let metrics else { return nil }
         if let ready = layouts[metrics]?[book] { return ready }
         let layout = BookLayout(
@@ -345,10 +345,11 @@ final class BookView: MTKView {
         let here = shown.filter { $0.book == code }
         let stop = stop.flatMap { $0.book == code ? $0.verse(in: version) : nil }
         guard !here.isEmpty || stop != nil else { return }
+        if let stop, let number = layout.number(of: stop, on: id.page) {
+            MarkDrawing.paintRibbon(under: number, size: textSize, on: look.paper)
+        }
         let words = layout.words(on: id.page)
         let margin = layout.metrics.isLeft(id.page) ? layout.metrics.outer : layout.metrics.inner
-        let ribbon = words.first { $0.spot == Spot(verse: stop ?? -1, word: 0) }
-        if let ribbon { MarkDrawing.paintRibbon(beside: ribbon, margin: margin, on: look.paper) }
         guard let first = words.first?.spot, let last = words.last?.spot else { return }
         let own = here.filter { $0.version == version && $0.start <= last && first <= $0.end }
         let verses = words.map(\.spot.verse).reduce(into: [Int]()) { if $0.last != $1 { $0.append($1) } }
@@ -362,7 +363,7 @@ final class BookView: MTKView {
         let begun = Dictionary(grouping: echoes) { echo in words.firstIndex { $0.spot >= echo.start } ?? 0 }
         for (i, marks) in begun {
             let versions = Version.allCases.filter { version in marks.contains { $0.version == version } }
-            MarkDrawing.paintOrigins(versions, beside: words[i], margin: margin, under: words[i].baseline == ribbon?.baseline, on: look.paper)
+            MarkDrawing.paintOrigins(versions, beside: words[i], margin: margin, on: look.paper)
         }
     }
 

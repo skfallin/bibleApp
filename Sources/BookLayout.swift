@@ -136,6 +136,19 @@ nonisolated final class BookLayout: @unchecked Sendable {
         return out
     }
 
+    /// Under the middle of the number of a verse, or of the chapter for its first verse.
+    func number(of verse: Int, on page: Int) -> CGPoint? {
+        let start = character(of: verse, offset: 0)
+        guard ranges.indices.contains(page), NSLocationInRange(start, ranges[page]), self.verse(at: start).verse == verse else { return nil }
+        let digits = "\(verse % 1000 == 1 ? verse / 1000 : verse % 1000)".count
+        let glyph = manager.glyphIndexForCharacter(at: start), after = manager.glyphIndexForCharacter(at: start + digits)
+        let line = manager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+        // A bounding box would take in the wide space before the number too.
+        let from = manager.location(forGlyphAt: glyph), to = manager.location(forGlyphAt: after)
+        return CGPoint(x: (metrics.isLeft(page) ? metrics.outer : metrics.inner) + line.minX + (from.x + to.x) / 2,
+                       y: metrics.top + line.minY + from.y)
+    }
+
     func text(of page: Int) -> String {
         ranges.indices.contains(page) ? (storage.string as NSString).substring(with: ranges[page]) : ""
     }

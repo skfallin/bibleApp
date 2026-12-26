@@ -124,19 +124,19 @@ nonisolated enum MarkDrawing {
     }
 
     /// Where the marks beside this line were made, on the left of the text: the buttons cover the right.
-    static func paintOrigins(_ versions: [Version], beside word: Word, margin: CGFloat, under ribbon: Bool = false, on paper: Paper = .ivory) {
+    static func paintOrigins(_ versions: [Version], beside word: Word, margin: CGFloat, on paper: Paper = .ivory) {
         let font = UIFont(name: "IowanOldStyle-Italic", size: 9.5) ?? .italicSystemFont(ofSize: 9)
         for (i, version) in versions.enumerated() {
             let text = NSAttributedString(string: version.short, attributes: [
                 .font: font, .foregroundColor: paper.ink.withAlphaComponent(0.75),
             ])
-            text.draw(at: CGPoint(x: margin - 5 - text.size().width, y: word.baseline - font.ascender + CGFloat(i) * font.lineHeight + (ribbon ? word.size : 0)))
+            text.draw(at: CGPoint(x: margin - 5 - text.size().width, y: word.baseline - font.ascender + CGFloat(i) * font.lineHeight))
         }
     }
 
-    /// Where the reading stopped: a ribbon in the margin, beside the first line of the verse.
-    static func paintRibbon(beside word: Word, margin: CGFloat, on paper: Paper) {
-        let width: CGFloat = 9, height = word.size * 1.25, x = margin - 7 - width, y = word.baseline - word.size * 0.85
+    /// Where the reading stopped: a small ribbon hanging under the number of the verse.
+    static func paintRibbon(under number: CGPoint, size: CGFloat, on paper: Paper) {
+        let width = size * 0.34, height = size * 0.5, x = number.x - width / 2, y = number.y + size * 0.14
         let path = UIBezierPath()
         path.move(to: CGPoint(x: x, y: y))
         path.addLine(to: CGPoint(x: x + width, y: y))

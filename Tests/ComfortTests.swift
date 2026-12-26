@@ -119,6 +119,11 @@ struct ComfortTests {
         #expect(reader.stop == Stop(version: .riveduta, book: "JOH", verse: 3016))
         view.follow()
         #expect(view.accessibilityValue?.contains("Sei arrivato a 3,16") == true)
+        let layout = try #require(view.layout(view.page.book))
+        for verse in [3001, 3016] {
+            let pages = (0..<layout.pageCount).filter { layout.number(of: verse, on: $0) != nil }
+            #expect(pages == [layout.page(containing: layout.character(of: verse, offset: 0))])
+        }
         reader.version = .diodati
         reader.place = Place(book: "GEN", verse: 1001)
         reader.open(try #require(reader.stop))

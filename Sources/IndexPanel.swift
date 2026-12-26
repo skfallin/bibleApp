@@ -160,7 +160,11 @@ struct IndexPanel: View {
     }
 
     private func open(_ book: Book, _ chapter: Int) {
-        reader.place = Place(book: book.code, verse: chapter * 1000 + 1)
+        if let stop = reader.stop, chapter == stopChapter(book) {
+            reader.open(stop)
+        } else {
+            reader.place = Place(book: book.code, verse: chapter * 1000 + 1)
+        }
         close()
     }
 }
