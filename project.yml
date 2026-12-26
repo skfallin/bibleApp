@@ -1,0 +1,41 @@
+name: Bibbia
+options:
+  bundleIdPrefix: com.skfallin
+  deploymentTarget: {iOS: "27.2"}
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    DEVELOPMENT_TEAM: SM6JP8GCW9
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  Bibbia:
+    type: application
+    platform: iOS
+    sources: [Sources, Resources]
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Bibbia
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        CADisableMinimumFrameDurationOnPhone: true
+        UIApplicationSceneManifest: {UIApplicationSupportsMultipleScenes: false}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight, UIInterfaceOrientationPortraitUpsideDown]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.skfallin.bibbia
+        TARGETED_DEVICE_FAMILY: "1"
+  BibbiaTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies: [{target: Bibbia}]
+    settings: {base: {GENERATE_INFOPLIST_FILE: true}}
+schemes:
+  Bibbia:
+    build: {targets: {Bibbia: all, BibbiaTests: [test]}}
+    test: {targets: [BibbiaTests]}
