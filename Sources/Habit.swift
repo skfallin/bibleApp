@@ -4,6 +4,8 @@ nonisolated struct Goal: Codable, Equatable {
     /// Days from one appointment to the next.
     var every = 1
     var minutes = 10
+    /// When set, the goal is this many chapters and the minutes wait for it to go back to nil.
+    var chapters: Int?
     var hour = 21
     var minute = 0
 }
@@ -43,7 +45,7 @@ nonisolated enum Day {
 }
 
 /// The appointments someone has with the book. An appointment covers the days after the one before it,
-/// up to its own, and is kept when one of those days reaches the minutes of the goal.
+/// up to its own, and is kept when one of those days reaches the minutes or the chapters of the goal.
 /// Nothing is counted in advance: the streak always follows from what was read and what the goal was.
 nonisolated struct Habit: Codable, Equatable {
     struct Change: Codable, Equatable {
@@ -53,6 +55,10 @@ nonisolated struct Habit: Codable, Equatable {
 
     private(set) var changes: [Change]
     private(set) var seconds: [Int: Double] = [:]
+    /// The chapters finished each day, like "JOH.3".
+    private(set) var chapters: [Int: Set<String>] = [:]
+    /// The verses seen of the chapters not finished yet: one can take several days.
+    private var begun: [String: Set<Int>] = [:]
 
     init(goal: Goal, from day: Int) { changes = [Change(day: day, goal: goal)] }
 
@@ -60,8 +66,33 @@ nonisolated struct Habit: Codable, Equatable {
 
     mutating func add(_ time: Double, on day: Int) { seconds[day, default: 0] += time }
 
-    /// The day's changes of mind count as one.
+    /// The verses in sight, as chapter * 1000 + verse. A chapter is finished once all of its verses have been.
+    mutating func read(_ sight: ClosedRange<Int>, of book: String, in verses: [[String]], on day: Int) {
+        for chapter in sight.lowerBound / 1000...sight.upperBound / 1000 where verses.indices.contains(chapter - 1) {
+            let name = "\(book).\(chapter)"
+            if chapters[day]?.contains(name) == true { continue }
+            // A verse this edition leaves out is empty.
+            let all = verses[chapter - 1].indices.filter { !verses[chapter - 1][$0].isEmpty }.map { $0 + 1 }
+            let seen = begun[name, default: []].union(all.filter { sight.contains(chapter * 1000 + $0) })
+            if seen.isSuperset(of: all) {
+                chapters[day, default: []].insert(name)
+                begun[name] = nil
+            } else if !seen.isEmpty {
+                begun[name] = seen
+            }
+        }
+    }
+
+    /// The day's changes of mind count as one, unless that would undo an appointment already kept.
     mutating func change(to goal: Goal, on day: Int) {
+        let before = self
+        replace(with: goal, on: day)
+        if before.isKept(on: day), !isKept(on: day) {
+            changes = before.changes + [Change(day: max(day, before.changes.last!.day), goal: goal)]
+        }
+    }
+
+    private mutating func replace(with goal: Goal, on day: Int) {
         // The phone's date can go back: a change never comes before the one it follows.
         let day = max(day, changes.last!.day)
         if changes.last!.day == day {
@@ -76,6 +107,9 @@ nonisolated struct Habit: Codable, Equatable {
 
     func streak(on today: Int) -> Int { walk(to: today).streak }
 
+    /// The longest streak so far: what it earned stays when the streak breaks.
+    func best(on today: Int) -> Int { walk(to: today).best }
+
     /// Whether the appointment that is open today has been kept already.
     func isKept(on today: Int) -> Bool { walk(to: today).isKept }
 
@@ -85,8 +119,8 @@ nonisolated struct Habit: Codable, Equatable {
         return open.isKept ? open.due + goal.every : open.due
     }
 
-    private func walk(to today: Int) -> (streak: Int, due: Int, isKept: Bool) {
-        var streak = 0
+    private func walk(to today: Int) -> (streak: Int, best: Int, due: Int, isKept: Bool) {
+        var streak = 0, best = 0
         var last = changes[0].day - 1
         var due = changes[0].day
         var index = 0
@@ -98,7 +132,8 @@ nonisolated struct Habit: Codable, Equatable {
             }
             let isKept = (last + 1...due).contains { isEnough($0) }
             if isKept { streak += 1 }
-            if due >= today { return (streak, due, isKept) }
+            best = max(best, streak)
+            if due >= today { return (streak, best, due, isKept) }
             if !isKept { streak = 0 }
             last = due
             due += changes[index].goal.every
@@ -106,11 +141,23 @@ nonisolated struct Habit: Codable, Equatable {
     }
 
     private func isEnough(_ day: Int) -> Bool {
-        guard let read = seconds[day] else { return false }
         let now = changes.lastIndex { $0.day <= day } ?? 0
-        var minutes = changes[now].goal.minutes
-        // On the day of a change either goal will do: asking for more must not undo what was just kept.
-        if now > 0, changes[now].day == day { minutes = min(minutes, changes[now - 1].goal.minutes) }
-        return read >= Double(minutes * 60)
+        // On the day of a change the old goal will do as well: asking for more must not undo what was just kept.
+        let first = changes.firstIndex { $0.day == day }.map { max($0 - 1, 0) } ?? now
+        return changes[first...now].contains { change in
+            if let count = change.goal.chapters { return (chapters[day]?.count ?? 0) >= count }
+            return (seconds[day] ?? 0) >= Double(change.goal.minutes * 60)
+        }
+    }
+}
+
+nonisolated extension Habit {
+    /// Profiles written before chapters were counted have no such keys.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        changes = try values.decode([Change].self, forKey: .changes)
+        seconds = try values.decode([Int: Double].self, forKey: .seconds)
+        chapters = try values.decodeIfPresent([Int: Set<String>].self, forKey: .chapters) ?? [:]
+        begun = try values.decodeIfPresent([String: Set<Int>].self, forKey: .begun) ?? [:]
     }
 }

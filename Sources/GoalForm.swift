@@ -6,20 +6,18 @@ extension Font {
     }
 }
 
-/// How often, how long and when. The same on the first run and in the profile.
+/// How often, how much and when. The same on the first run and in the profile.
 struct GoalForm: View {
     let profile: Profile
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            choices("Ogni quanto", [1, 2, 3, 7], \.every) { every in
-                switch every {
-                case 1: "Ogni giorno"
-                case 7: "Ogni settimana"
-                default: "Ogni \(every) giorni"
-                }
+            choices("Ogni quanto", [1, 2, 3, 7].map { every in { $0.every = every } }) {
+                $0.rhythm.prefix(1).uppercased() + $0.rhythm.dropFirst()
             }
-            choices("Per quanto tempo", [5, 10, 20], \.minutes) { "\($0) minuti" }
+            // One choice: an appointment is made of minutes or of chapters.
+            choices("Quanto leggere", [5, 10, 20].map { minutes in { ($0.minutes, $0.chapters) = (minutes, nil) } }
+                + [1, 2, 3].map { count in { $0.chapters = count } }) { $0.amount }
             DatePicker(selection: time, displayedComponents: .hourAndMinute) { Text("A che ora").font(.book(19)) }
                 .environment(\.locale, Locale(identifier: "it_IT"))
                 .tint(Color(BookText.accent))
@@ -42,14 +40,16 @@ struct GoalForm: View {
         }
     }
 
-    private func choices(_ title: String, _ values: [Int], _ key: WritableKeyPath<Goal, Int>, name: @escaping (Int) -> String) -> some View {
+    /// Each choice is what it does to the goal, and it is selected when it would change nothing.
+    private func choices(_ title: String, _ edits: [(inout Goal) -> Void], name: @escaping (Goal) -> String) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title).font(.book(19)).accessibilityAddTraits(.isHeader)
             Flow(spacing: 8) {
-                ForEach(values, id: \.self) { value in
-                    Button(name(value)) { goal[keyPath: key] = value }
-                        .buttonStyle(Chip(selected: goal[keyPath: key] == value))
-                        .accessibilityAddTraits(goal[keyPath: key] == value ? .isSelected : [])
+                ForEach(edits.indices, id: \.self) { index in
+                    let choice = { var goal = goal; edits[index](&goal); return goal }()
+                    Button(name(choice)) { goal = choice }
+                        .buttonStyle(Chip(selected: goal == choice))
+                        .accessibilityAddTraits(goal == choice ? .isSelected : [])
                 }
             }
         }

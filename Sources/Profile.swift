@@ -49,6 +49,13 @@ nonisolated extension Goal {
         default: "ogni \(every) giorni"
         }
     }
+    var amount: String {
+        switch chapters {
+        case nil: "\(minutes) minuti"
+        case 1: "1 capitolo"
+        case let count?: "\(count) capitoli"
+        }
+    }
     var time: String { String(format: "%02d:%02d", hour, minute) }
     var atTime: String { hour == 1 ? "all’\(time)" : "alle \(time)" }
 }

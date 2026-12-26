@@ -39,9 +39,9 @@ struct ProfileRow: View {
 
 nonisolated extension Habit {
     func status(on today: Int) -> String {
-        let read = Int((seconds[today] ?? 0) / 60)
+        let read = goal.chapters == nil ? Int((seconds[today] ?? 0) / 60) : chapters[today]?.count ?? 0
         if !isKept(on: today), next(on: today) == today || read > 0 {
-            return "Oggi: \(min(read, goal.minutes)) di \(goal.minutes) minuti"
+            return "Oggi: \(min(read, goal.chapters ?? goal.minutes)) di \(goal.amount)"
         }
         return "Prossimo: \(Day.name(next(on: today), from: today)) \(goal.atTime)"
     }
@@ -52,8 +52,8 @@ nonisolated extension Habit {
         let now = Calendar.current.dateComponents([.hour, .minute], from: date)
         let isLate = first == today && now.hour! * 60 + now.minute! >= goal.hour * 60 + goal.minute
         return isLate
-            ? "Comincia oggi, hai fino a mezzanotte: \(goal.minutes) minuti, \(goal.rhythm)."
-            : "Comincia \(Day.name(first, from: today)) \(goal.atTime): \(goal.minutes) minuti, \(goal.rhythm). Vale a qualsiasi ora di quel giorno."
+            ? "Comincia oggi, hai fino a mezzanotte: \(goal.amount), \(goal.rhythm)."
+            : "Comincia \(Day.name(first, from: today)) \(goal.atTime): \(goal.amount), \(goal.rhythm). Vale a qualsiasi ora di quel giorno."
     }
 
     func streakText(on today: Int) -> String {
@@ -67,6 +67,8 @@ nonisolated extension Habit {
 
 struct ProfilePanel: View {
     let profile: Profile
+    let pen: Pen
+    let open: (Place) -> Void
     let back: () -> Void
     @State private var choosesFace = false
     /// nil until iOS has asked.
@@ -77,6 +79,7 @@ struct ProfilePanel: View {
 
     var body: some View {
         @Bindable var profile = profile
+        @Bindable var pen = pen
         VStack(alignment: .leading, spacing: 0) {
             Button(action: back) {
                 Label("Indice", systemImage: "chevron.left").font(.body.weight(.medium)).frame(minHeight: 44).contentShape(.rect)
@@ -88,8 +91,10 @@ struct ProfilePanel: View {
                 VStack(alignment: .leading, spacing: 24) {
                     face
                     if choosesFace { AvatarGrid(profile: profile).transition(.opacity) }
+                    SealRow(habit: profile.person.habit, open: open)
                     GoalForm(profile: profile)
                     reminders($profile.person.reminders)
+                    pencil($pen.pencilOnly)
                     licence
                 }
                 .padding(.horizontal, 20)
@@ -137,6 +142,16 @@ struct ProfilePanel: View {
                 }
                 .buttonStyle(Chip(selected: false))
             }
+        }
+    }
+
+    private func pencil(_ isOn: Binding<Bool>) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle(isOn: isOn) { Text("Scrivo con Apple Pencil").font(.book(19)) }
+                .tint(Color(BookText.accent))
+            Text(isOn.wrappedValue ? "Scrive solo la Pencil, il dito sfoglia." : "Con la penna accesa si disegna con il dito.")
+                .font(.footnote)
+                .foregroundStyle(Color(BookText.ink).opacity(0.75))
         }
     }
 

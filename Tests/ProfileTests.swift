@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UIKit
 @testable import Bibbia
 
 @MainActor struct ProfileTests {
@@ -15,6 +16,30 @@ import Testing
         profile.person.name = "Anna"
         profile.person.habit.add(600, on: 20_000)
         #expect(Profile(file: file).person == profile.person)
+    }
+
+    @Test func readsAProfileFromBeforeChaptersWereCounted() throws {
+        let file = try folder().appending(path: "Profile.json")
+        try Data("""
+        {"name":"Anna","avatar":"tabby-cat","reminders":true,"isReady":true,"habit":{"seconds":{"20000":600},\
+        "changes":[{"day":20000,"goal":{"every":2,"minutes":10,"hour":21,"minute":0}}]}}
+        """.utf8).write(to: file)
+        let person = Profile(file: file).person
+        #expect(person.name == "Anna")
+        #expect(person.habit.streak(on: 20_000) == 1)
+        #expect(person.habit.goal.amount == "10 minuti")
+    }
+
+    @Test func everySealOpensItsPassageInEveryVersion() throws {
+        for version in Version.allCases {
+            for seal in Seal.all {
+                let book = try #require(version.books.first { $0.code == seal.place.book })
+                let chapter = seal.place.verse / 1000, verse = seal.place.verse % 1000
+                #expect(!BookText.verses(book, version)[chapter - 1][verse - 1].isEmpty)
+                #expect(seal.passage == "\(book.name) \(chapter):\(verse)")
+                #expect(UIImage(systemName: seal.symbol) != nil)
+            }
+        }
     }
 
     @Test func unreadableProfileIsSetAside() throws {

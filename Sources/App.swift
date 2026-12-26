@@ -74,7 +74,7 @@ private struct ReadingView: View {
         }
         .background(Color(BookLayout.paper))
         .overlay { if !isReady { FirstRun(profile: profile, pen: pen, book: book) } }
-        .modifier(Appointments(profile: profile, isOpen: isReady && panel == nil))
+        .modifier(Appointments(reader: reader, profile: profile, isOpen: isReady && panel == nil))
         // What was drawn last time is no longer a slip to take back.
         .onChange(of: pen.isOn) { marks.forgetPast() }
         .animation(motion, value: pen.isOn)
@@ -155,7 +155,7 @@ private struct ReadingView: View {
         Group {
             switch panel {
             case .index:
-                IndexPanel(reader: reader, profile: profile) { show(nil) }
+                IndexPanel(reader: reader, profile: profile, pen: pen) { show(nil) }
                     .frame(width: width)
                     .modifier(Card())
                     .transition(growing(from: top ? UnitPoint(x: 1, y: 0.25) : .bottomTrailing))
@@ -183,7 +183,8 @@ private struct ReadingView: View {
     }
 }
 
-/// Counts the time spent on the pages and keeps the reminders in step with it.
+/// Counts the time spent on the pages and the chapters read, says when an appointment is kept
+/// and keeps the reminders in step.
 private struct Appointments: ViewModifier {
     private struct Plan: Equatable {
         var goal: Goal
@@ -192,9 +193,25 @@ private struct Appointments: ViewModifier {
         var isActive: Bool
     }
 
+    /// What there is to read on the open pages.
+    private struct Sight: Equatable {
+        var verses: ClosedRange<Int>?
+        var book: String
+        var version: Version
+        var isActive: Bool
+    }
+
+    private struct Progress: Equatable {
+        var day: Int
+        var isKept: Bool
+        var best: Int
+    }
+
+    let reader: Reader
     let profile: Profile
     /// The pages are in sight, with no card over them.
     let isOpen: Bool
+    @State private var notice: Notice?
     @Environment(\.scenePhase) private var phase
 
     func body(content: Content) -> some View {
@@ -209,10 +226,31 @@ private struct Appointments: ViewModifier {
                     profile.person.habit.add(min(time, 15), on: day)
                 }
             }
+            .task(id: sight) {
+                // Pages turned quickly are not read.
+                guard sight.isActive, let verses = sight.verses, (try? await Task.sleep(for: .seconds(5))) != nil,
+                      let book = sight.version.books.first(where: { $0.code == sight.book }) else { return }
+                profile.person.habit.read(verses, of: book.code, in: BookText.verses(book, sight.version), on: Day.of(.now))
+            }
+            .onChange(of: progress) { old, new in
+                guard profile.person.isReady, new.isKept, !old.isKept, new.day == old.day else { return }
+                notice = Notice(streak: profile.person.habit.streak(on: new.day),
+                                seal: Seal.all.first { $0.count > old.best && $0.count <= new.best })
+            }
+            .overlay(alignment: .topLeading) { NoticeBanner(notice: $notice) }
             .onChange(of: plan, initial: true) { _, plan in
                 Reminders.plan(plan.isOn ? profile.person.habit : nil)
                 if plan.isActive { Reminders.clear() }
             }
+    }
+
+    private var sight: Sight {
+        Sight(verses: reader.visible, book: reader.place.book, version: reader.version, isActive: isOpen && phase == .active)
+    }
+
+    private var progress: Progress {
+        let habit = profile.person.habit, today = Day.of(.now)
+        return Progress(day: today, isKept: habit.isKept(on: today), best: habit.best(on: today))
     }
 
     private var plan: Plan {

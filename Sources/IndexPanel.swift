@@ -4,15 +4,17 @@ import SwiftUI
 struct IndexPanel: View {
     let reader: Reader
     let profile: Profile
+    let pen: Pen
     let close: () -> Void
     @State private var part: Part
     @State private var opened: Book?
     @State private var showsProfile = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(reader: Reader, profile: Profile, close: @escaping () -> Void) {
+    init(reader: Reader, profile: Profile, pen: Pen, close: @escaping () -> Void) {
         self.reader = reader
         self.profile = profile
+        self.pen = pen
         self.close = close
         let part = reader.version.parts.first { $0.books.contains { $0.code == reader.place.book } } ?? .old
         _part = State(initialValue: part)
@@ -23,7 +25,13 @@ struct IndexPanel: View {
         // The index stays where it was, for when the profile closes.
         ZStack {
             index.opacity(showsProfile ? 0 : 1).accessibilityHidden(showsProfile)
-            if showsProfile { ProfilePanel(profile: profile) { show(false) }.transition(.opacity) }
+            if showsProfile {
+                ProfilePanel(profile: profile, pen: pen) { place in
+                    reader.place = place
+                    close()
+                } back: { show(false) }
+                    .transition(.opacity)
+            }
         }
     }
 

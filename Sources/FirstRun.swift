@@ -185,11 +185,12 @@ struct FirstRun: View {
             VStack(spacing: 0) {
                 ForEach(Pace.allCases, id: \.self) { item in
                     if item != .starting { Divider() }
-                    option(item.name, "\(item.goal.minutes) minuti, \(item.goal.rhythm)", selected: pace == item) {
+                    option(item.name, "\(item.goal.amount), \(item.goal.rhythm)", selected: pace == item) {
                         pace = item
                         var goal = profile.person.habit.goal
                         goal.every = item.goal.every
                         goal.minutes = item.goal.minutes
+                        goal.chapters = nil
                         profile.person.habit.change(to: goal, on: Day.of(.now))
                     }
                 }

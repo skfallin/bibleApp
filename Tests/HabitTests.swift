@@ -116,4 +116,49 @@ struct HabitTests {
         #expect(Day.of(evening, in: tokyo) == Day.of(evening, in: rome) + 1)
         #expect(Day.components(Day.of(evening, in: rome)) == DateComponents(year: 2027, month: 6, day: 10))
     }
+
+    @Test func aChapterIsFinishedWhenAllItsVersesWereSeen() {
+        // The second chapter leaves its third verse out.
+        let verses = [["a", "b", "c"], ["a", "b", "", "d"]]
+        var habit = Habit(goal: Goal(every: 1, chapters: 1), from: 100)
+        habit.read(1002...2001, of: "JOH", in: verses, on: 100)
+        #expect(habit.status(on: 100) == "Oggi: 0 di 1 capitolo")
+        #expect(!habit.isKept(on: 100))
+        // The rest of it the day after.
+        habit.read(1001...1001, of: "JOH", in: verses, on: 101)
+        #expect(habit.chapters == [101: ["JOH.1"]])
+        habit.read(2002...2004, of: "JOH", in: verses, on: 101)
+        #expect(habit.chapters[101] == ["JOH.1", "JOH.2"])
+        #expect(habit.isKept(on: 101))
+        // The same chapter counts once a day, and again on another day only if read again.
+        habit.read(2001...2004, of: "JOH", in: verses, on: 101)
+        habit.read(2004...2004, of: "JOH", in: verses, on: 102)
+        #expect(habit.chapters[101]?.count == 2 && habit.chapters[102] == nil)
+    }
+
+    @Test func fromMinutesToChaptersAndBack() {
+        var habit = habit(every: 1, read: [100, 101])
+        habit.change(to: Goal(every: 1, chapters: 2), on: 101)
+        #expect(habit.streak(on: 101) == 2)
+        habit.add(6000, on: 102)
+        #expect(!habit.isKept(on: 102))
+        habit.read(1001...2001, of: "JOH", in: [["a"], ["a"]], on: 102)
+        #expect(habit.streak(on: 102) == 3)
+    }
+
+    @Test func theBestStreakSurvivesAMiss() {
+        let habit = habit(every: 1, read: [100, 101, 102, 104])
+        #expect(habit.streak(on: 104) == 1)
+        #expect(habit.best(on: 104) == 3)
+        #expect(habit.best(on: 900) == 3)
+    }
+
+    @Test func aNewGoalNeverUndoesWhatWasKept() {
+        var habit = habit(every: 1, minutes: 5, read: [100])
+        habit.change(to: Goal(every: 1, minutes: 20), on: 100)
+        habit.change(to: Goal(every: 1, chapters: 3), on: 100)
+        #expect(habit.streak(on: 100) == 1)
+        #expect(habit.goal.chapters == 3)
+        #expect(!habit.isKept(on: 101))
+    }
 }

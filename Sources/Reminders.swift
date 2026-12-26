@@ -44,7 +44,7 @@ nonisolated enum Reminders {
         guard let habit else { return }
         let content = UNMutableNotificationContent()
         content.title = "È il momento di leggere"
-        content.body = "Bastano \(habit.goal.minutes) minuti per l’appuntamento di oggi."
+        content.body = "\(habit.goal.chapters == 1 ? "Basta" : "Bastano") \(habit.goal.amount) per l’appuntamento di oggi."
         content.sound = .default
         for (index, date) in dates(habit, now: .now).enumerated() {
             let trigger = UNCalendarNotificationTrigger(dateMatching: date, repeats: false)
