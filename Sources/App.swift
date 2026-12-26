@@ -3,20 +3,34 @@ import SwiftUI
 @main
 struct BibbiaApp: App {
     @State private var reader = Reader()
-    @State private var marks = Marks()
+    @State private var marks: Marks
     @State private var pen = Pen()
-    @State private var profile = Profile()
+    @State private var profile: Profile
+    @State private var cloud: Cloud
     @Environment(\.scenePhase) private var phase
+
+    init() {
+        let marks = Marks(), profile = Profile()
+        let cloud = Cloud(marks: marks, profile: profile)
+        _marks = State(initialValue: marks)
+        _profile = State(initialValue: profile)
+        _cloud = State(initialValue: cloud)
+        // Here and not with the first page: iOS can open the app unseen, to hand it what another device did.
+        cloud.start()
+    }
 
     var body: some Scene {
         WindowGroup {
             ReadingView(reader: reader, marks: marks, pen: pen, profile: profile)
                 .preferredColorScheme(.light)
                 .onChange(of: phase, initial: true) {
+                    if phase == .background { cloud.leave() }
                     guard phase == .active else { return }
                     marks.retry()
                     profile.retry()
+                    cloud.fetch()
                 }
+                .onChange(of: marks.all) { cloud.push() }
         }
     }
 }

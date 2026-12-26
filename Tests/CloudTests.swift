@@ -1,0 +1,164 @@
+import CloudKit
+import Foundation
+import Testing
+@testable import Bibbia
+
+private func mark(_ verse: Int, _ words: ClosedRange<Int> = 0...1, note: String? = nil, at time: Double = 0) -> Mark {
+    Mark(version: .riveduta, book: "JOH", start: Spot(verse: verse, word: words.lowerBound), end: Spot(verse: verse, word: words.upperBound),
+         shape: .underline, ink: .red, date: Date(timeIntervalSinceReferenceDate: time), note: note)
+}
+
+/// One iPhone, without the network.
+private struct Phone {
+    let folder: URL
+    let marks: Marks
+    let profile: Profile
+    let cloud: Cloud
+
+    init(_ folder: URL = .temporaryDirectory.appending(path: UUID().uuidString)) {
+        self.folder = folder
+        marks = Marks(file: folder.appending(path: "Marks.json"))
+        profile = Profile(file: folder.appending(path: "Profile.json"))
+        cloud = Cloud(marks: marks, profile: profile, file: folder.appending(path: "Cloud.json"))
+    }
+
+    var saves: Set<CKRecord.ID> { Set(cloud.pending.compactMap { if case .saveRecord(let id) = $0 { id } else { nil } }) }
+    var deletions: Set<CKRecord.ID> { Set(cloud.pending.compactMap { if case .deleteRecord(let id) = $0 { id } else { nil } }) }
+}
+
+/// What iCloud would hold and hand to the others.
+private final class Server {
+    var records: [CKRecord.ID: CKRecord] = [:]
+    var gone: Set<CKRecord.ID> = []
+
+    /// Fetches, then sends what is left.
+    func sync(_ phone: Phone) {
+        phone.cloud.receive(Array(records.values), deleted: Array(gone))
+        let sent = phone.saves.compactMap(phone.cloud.record), deleted = phone.deletions
+        for record in sent {
+            records[record.recordID] = record
+            gone.remove(record.recordID)
+        }
+        for id in deleted {
+            records[id] = nil
+            gone.insert(id)
+        }
+        phone.cloud.sent(sent, deleted: Array(deleted))
+        #expect(phone.cloud.pending.isEmpty)
+    }
+}
+
+struct CloudTests {
+    @Test func aNewIPhoneFindsEverything() {
+        let server = Server(), old = Phone(), new = Phone()
+        old.marks.change(to: [mark(3016, note: "Nota"), mark(3018)])
+        old.profile.person.name = "Anna"
+        old.profile.person.habit = Habit(goal: Goal(), from: 100)
+        old.profile.person.habit.add(700, on: 100)
+        #expect(!old.saves.contains(Cloud.profileID))
+        old.profile.person.isReady = true
+        server.sync(old)
+        server.sync(new)
+        #expect(Set(new.marks.all.map(\.id)) == Set(old.marks.all.map(\.id)) && new.marks.all.contains { $0.note == "Nota" })
+        #expect(new.profile.person == old.profile.person)
+    }
+
+    @Test func firstRunDoneBeforeICloudAnswersKeepsTheOldHistory() {
+        let server = Server(), old = Phone(), new = Phone()
+        for (phone, name, day) in [(old, "Anna", 100), (new, "", 200)] {
+            phone.profile.person = Person(name: name, habit: Habit(goal: Goal(), from: day), isReady: true)
+            phone.profile.person.habit.add(700, on: day)
+        }
+        server.sync(old)
+        server.sync(new)
+        #expect(new.profile.person.name == "Anna")
+        #expect(new.profile.person.habit.changes[0].day == 100)
+        #expect(new.profile.person.habit.seconds == [100: 700, 200: 700])
+    }
+
+    @Test func changesAndRemovalsReachTheOthers() {
+        let server = Server(), a = Phone(), b = Phone()
+        let one = mark(3016), two = mark(3018)
+        a.marks.change(to: [one, two])
+        server.sync(a)
+        server.sync(b)
+        a.marks.remove([one.id])
+        b.marks.write("Da B", on: two.id)
+        server.sync(a)
+        server.sync(b)
+        server.sync(a)
+        #expect(a.marks.all == b.marks.all && a.marks.all.map(\.note) == ["Da B"])
+    }
+
+    @Test func aNoteWrittenElsewhereOutlivesTheRemoval() {
+        let server = Server(), a = Phone(), b = Phone(), one = mark(3016)
+        a.marks.change(to: [one])
+        server.sync(a)
+        server.sync(b)
+        b.marks.write("Importante", on: one.id)
+        a.marks.remove([one.id])
+        server.sync(a)
+        server.sync(b)
+        server.sync(a)
+        #expect(a.marks.all.map(\.note) == ["Importante"] && a.marks.all == b.marks.all)
+    }
+
+    @Test func theSameVerseMarkedOnTwoPhonesIsOneMark() {
+        let server = Server(), a = Phone(), b = Phone()
+        a.marks.change(to: [mark(3016, 0...3, note: "A", at: 1)])
+        b.marks.change(to: [mark(3016, 3...6, note: "B", at: 2)])
+        for _ in 0..<2 {
+            server.sync(a)
+            server.sync(b)
+        }
+        #expect(a.marks.all == b.marks.all && a.marks.all.count == 1 && server.records.count == 1)
+        #expect(a.marks.all[0].note == "A\nB" && a.marks.all[0].start.word == 0 && a.marks.all[0].end.word == 6)
+    }
+
+    @Test func aLostFileIsNotARemoval() throws {
+        let server = Server(), a = Phone(), kept = mark(3016)
+        a.marks.change(to: [kept])
+        server.sync(a)
+        #expect(Phone(a.folder).cloud.memory.marks == [kept.id: kept])
+        try Data("{".utf8).write(to: a.folder.appending(path: "Marks.json"))
+        let again = Phone(a.folder)
+        #expect(again.marks.all.isEmpty && again.cloud.pending.isEmpty)
+        server.sync(again)
+        #expect(again.marks.all == [kept])
+    }
+
+    @Test func whatCannotBeReadIsLeftAlone() {
+        let phone = Phone(), one = mark(3016)
+        phone.marks.change(to: [one])
+        let bad = CKRecord(recordType: "Mark", recordID: Cloud.id(one.id))
+        bad.encryptedValues["data"] = Data("{\"shape\":\"star\"}".utf8)
+        #expect(phone.cloud.receive([bad]) == [bad.recordID] && phone.marks.all == [one])
+        var unsound = one
+        unsound.start.verse = -1
+        bad.encryptedValues["data"] = try? JSONEncoder().encode(unsound)
+        #expect(phone.cloud.receive([bad]) == [bad.recordID] && phone.marks.all == [one])
+    }
+
+    @Test func notesChangedOnBothSidesAreBothKept() {
+        let base = mark(3016, note: "Prima")
+        var local = base, server = base
+        local.note = "Qui"
+        server.note = "Là"
+        server.ink = .blue
+        let merged = Mark.merging(local, base, server)
+        #expect(merged?.note == "Là\nQui" && merged?.ink == .blue)
+        #expect(Mark.merging(merged, server, server) == merged)
+    }
+
+    @Test func aGoalChangedOnOnePhoneStaysChanged() {
+        var base = Person(habit: Habit(goal: Goal(), from: 100), isReady: true)
+        base.reminders = true
+        var local = base, server = base
+        local.habit.change(to: Goal(every: 3), on: 110)
+        local.habit.add(60, on: 110)
+        server.reminders = false
+        server.habit.add(90, on: 110)
+        let merged = Person.merging(local, base, server)
+        #expect(merged.habit.goal.every == 3 && !merged.reminders && merged.habit.seconds[110] == 90)
+    }
+}

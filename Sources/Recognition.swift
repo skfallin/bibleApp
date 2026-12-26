@@ -70,8 +70,7 @@ nonisolated enum Recognition {
             return j == i + 1
         }
         func absorb(_ old: Mark) -> Bool {
-            let notes = [old.note, new.note].compactMap { $0 }
-            new.note = notes.isEmpty ? nil : notes.joined(separator: "\n")
+            new.note = Mark.joined(old.note, new.note)
             return true
         }
         marks.removeAll { old in

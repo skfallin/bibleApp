@@ -110,6 +110,26 @@ nonisolated struct Habit: Codable, Equatable {
         if changes.last!.goal != goal { changes.append(Change(day: day, goal: goal)) }
     }
 
+    /// Two devices of the same reader. Nothing read on either is lost.
+    static func merging(_ local: Habit, _ base: Habit?, _ server: Habit) -> Habit {
+        var merged = local
+        if let base {
+            if local.changes == base.changes { merged.changes = server.changes }
+        } else if server.changes[0].day <= local.changes[0].day {
+            // The longer history, with the appointments kept in it.
+            merged.changes = server.changes
+        }
+        // shortcut: the same day read on two devices counts as the longer of the two, keep each device's own time to add them.
+        merged.seconds.merge(server.seconds, uniquingKeysWith: max)
+        merged.chapters.merge(server.chapters) { $0.union($1) }
+        merged.begun.merge(server.begun) { $0.union($1) }
+        // A chapter one of the two was in the middle of, and is not any more, has been finished.
+        for name in base?.begun.keys.map({ $0 }) ?? [] where local.begun[name] == nil || server.begun[name] == nil {
+            merged.begun[name] = nil
+        }
+        return merged
+    }
+
     func streak(on today: Int) -> Int { walk(to: today).streak }
 
     /// The longest streak so far: what it earned stays when the streak breaks.

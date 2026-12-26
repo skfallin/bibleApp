@@ -175,7 +175,7 @@ struct FirstRun: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Come ti chiami?").font(.book(22, .title3))
                 NameField(profile: profile, label: .next) { self.step = 1 }
-                Text("Il nome resta su questo iPhone e nei tuoi backup.")
+                Text("Il nome resta su questo iPhone e nel tuo iCloud.")
                     .font(.footnote)
                     .foregroundStyle(Color(BookText.ink).opacity(0.75))
             }

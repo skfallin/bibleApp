@@ -1,0 +1,335 @@
+import CloudKit
+import UIKit
+
+/// Keeps marks and profile the same on every iPhone of the reader, in their own iCloud. The files on the device
+/// come first: without an account the app works the same, and nothing is ever taken away because iCloud is.
+final class Cloud {
+    /// What the server had when it was last heard. The difference from what is on the device is what there is to send.
+    nonisolated struct Memory: Codable {
+        var state: CKSyncEngine.State.Serialization?
+        var account: String?
+        /// The reader deleted the app's data from the iCloud settings: nothing is sent until they sign in again.
+        var isPaused = false
+        var marks: [Mark.ID: Mark] = [:]
+        var profile: Person?
+        /// CloudKit's own fields of each record, to tell whether someone else has written it since.
+        var tags: [String: Data] = [:]
+
+        mutating func forget() {
+            marks = [:]
+            profile = nil
+            tags = [:]
+        }
+    }
+
+    nonisolated static let zone = CKRecordZone.ID(zoneName: "Bibbia")
+    nonisolated static let profileID = CKRecord.ID(recordName: "profile", zoneID: zone)
+
+    private let marks: Marks
+    private let profile: Profile
+    private let store: Store<Memory>
+    private(set) var memory = Memory()
+    private var engine: CKSyncEngine?
+
+    init(marks: Marks, profile: Profile, file: URL = .applicationSupportDirectory.appending(path: "Cloud.json")) {
+        self.marks = marks
+        self.profile = profile
+        store = Store(file: file)
+        remember()
+    }
+
+    /// False until everything on the device has been read: what is not there yet is not something taken out.
+    @discardableResult private func remember() -> Bool {
+        guard marks.isLoaded, profile.isLoaded else { return false }
+        if store.canSave { return true }
+        memory = store.load() ?? Memory()
+        // A file gone missing or unreadable is not a reader who took everything out: iCloud gives it back.
+        if !marks.wasFound && !memory.marks.isEmpty || !profile.wasFound && memory.profile != nil {
+            memory = Memory(isPaused: memory.isPaused)
+        }
+        return store.canSave
+    }
+
+    func start() {
+        guard engine == nil, remember() else { return }
+        engine = CKSyncEngine(.init(
+            database: CKContainer(identifier: "iCloud.com.skfallin.bibbia").privateCloudDatabase,
+            stateSerialization: memory.state, delegate: self))
+        push()
+    }
+
+    /// The book is open: what the other devices did, if no notice of it came.
+    func fetch() {
+        start()
+        guard let engine else { return }
+        push()
+        Task { try? await engine.fetchChanges() }
+    }
+
+    /// The book closes: the time read goes now, not every ten seconds while reading.
+    func leave() {
+        guard let engine else { return }
+        push()
+        var task = UIBackgroundTaskIdentifier.invalid
+        func end() {
+            UIApplication.shared.endBackgroundTask(task)
+            task = .invalid
+        }
+        task = UIApplication.shared.beginBackgroundTask { end() }
+        Task {
+            try? await engine.sendChanges()
+            end()
+        }
+    }
+
+    // MARK: Sending
+
+    /// Everything that differs from what the server had.
+    var pending: [CKSyncEngine.PendingRecordZoneChange] {
+        guard !memory.isPaused else { return [] }
+        let here = Set(marks.all.map(\.id))
+        var changes = marks.all.filter { memory.marks[$0.id] != $0 }.map { CKSyncEngine.PendingRecordZoneChange.saveRecord(Self.id($0.id)) }
+        changes += memory.marks.keys.filter { !here.contains($0) }.map { .deleteRecord(Self.id($0)) }
+        // Before the first run is over there is no profile, only its defaults.
+        if profile.person.isReady, profile.person != memory.profile { changes.append(.saveRecord(Self.profileID)) }
+        return changes
+    }
+
+    func push() { engine?.state.add(pendingRecordZoneChanges: pending) }
+
+    func record(_ id: CKRecord.ID) -> CKRecord? {
+        let data: Data?
+        if id == Self.profileID {
+            data = try? JSONEncoder().encode(profile.person)
+        } else {
+            data = marks.all.first { Self.id($0.id) == id }.flatMap { try? JSONEncoder().encode($0) }
+        }
+        guard let data else { return nil }
+        let record = memory.tags[id.recordName].flatMap(Self.record(from:))
+            ?? CKRecord(recordType: id == Self.profileID ? "Profile" : "Mark", recordID: id)
+        record.encryptedValues["data"] = data
+        return record
+    }
+
+    // MARK: Receiving
+
+    /// Brings in what the server has. Returns the records this build cannot read, left as they are.
+    @discardableResult func receive(_ records: [CKRecord], deleted: [CKRecord.ID] = []) -> Set<CKRecord.ID> {
+        var unread: Set<CKRecord.ID> = []
+        let before = Dictionary(marks.all.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+        var now = before
+        var person = profile.person
+        for record in records {
+            if record.recordID == Self.profileID, let server: Person = Self.content(of: record) {
+                person = Person.merging(person, memory.profile, server)
+                memory.profile = server
+            } else if let server: Mark = Self.content(of: record), server.isSound, Self.id(server.id) == record.recordID {
+                now[server.id] = Mark.merging(now[server.id], memory.marks[server.id], server)
+                memory.marks[server.id] = server
+            } else {
+                unread.insert(record.recordID)
+                continue
+            }
+            memory.tags[record.recordID.recordName] = Self.tag(of: record)
+        }
+        for id in deleted {
+            if let id = UUID(uuidString: id.recordName) { now[id] = Mark.merging(now[id], memory.marks[id], nil) }
+            forget(id)
+        }
+        if now != before { marks.receive(Array(now.values)) }
+        if person != profile.person {
+            let isNew = !profile.person.isReady
+            profile.person = person
+            // The reminders came with the profile, the permission of this iPhone did not.
+            if isNew, person.reminders { Task { await Reminders.ask() } }
+        }
+        save()
+        return unread
+    }
+
+    /// What was sent is now what the server has.
+    func sent(_ records: [CKRecord], deleted: [CKRecord.ID] = []) {
+        for record in records {
+            if record.recordID == Self.profileID {
+                memory.profile = Self.content(of: record)
+            } else if let mark: Mark = Self.content(of: record) {
+                memory.marks[mark.id] = mark
+            }
+            memory.tags[record.recordID.recordName] = Self.tag(of: record)
+        }
+        deleted.forEach(forget)
+        save()
+    }
+
+    private func forget(_ id: CKRecord.ID) {
+        memory.tags[id.recordName] = nil
+        if id == Self.profileID { memory.profile = nil }
+        if let id = UUID(uuidString: id.recordName) { memory.marks[id] = nil }
+    }
+
+    private func save() {
+        // Never ahead of the files: what they missed would look taken out the next time the app opens.
+        if marks.isSaved, profile.isSaved { store.save(memory) }
+    }
+
+    // MARK: Records
+
+    static func id(_ mark: Mark.ID) -> CKRecord.ID { CKRecord.ID(recordName: mark.uuidString, zoneID: zone) }
+
+    private static func content<Value: Decodable>(of record: CKRecord) -> Value? {
+        (record.encryptedValues["data"] as? Data).flatMap { try? JSONDecoder().decode(Value.self, from: $0) }
+    }
+
+    private static func tag(of record: CKRecord) -> Data {
+        let coder = NSKeyedArchiver(requiringSecureCoding: true)
+        record.encodeSystemFields(with: coder)
+        return coder.encodedData
+    }
+
+    private static func record(from tag: Data) -> CKRecord? {
+        guard let coder = try? NSKeyedUnarchiver(forReadingFrom: tag) else { return nil }
+        coder.requiresSecureCoding = true
+        return CKRecord(coder: coder)
+    }
+}
+
+extension Cloud: CKSyncEngineDelegate {
+    func nextRecordZoneChangeBatch(
+        _ context: CKSyncEngine.SendChangesContext, syncEngine: CKSyncEngine) async -> CKSyncEngine.RecordZoneChangeBatch? {
+        let due = Set(pending)
+        let queue = syncEngine.state.pendingRecordZoneChanges.filter { context.options.scope.contains($0) }
+        // Undone, or sent, since it was queued.
+        syncEngine.state.remove(pendingRecordZoneChanges: queue.filter { !due.contains($0) })
+        return await CKSyncEngine.RecordZoneChangeBatch(pendingChanges: queue.filter(due.contains)) { await self.record($0) }
+    }
+
+    func handleEvent(_ event: CKSyncEngine.Event, syncEngine: CKSyncEngine) async {
+        switch event {
+        case .stateUpdate(let update):
+            memory.state = update.stateSerialization
+            save()
+        case .accountChange(let change):
+            switch change.changeType {
+            case .signIn(let user), .switchAccounts(_, let user): meet(user, syncEngine)
+            case .signOut: break
+            @unknown default: break
+            }
+        case .fetchedDatabaseChanges(let changes):
+            guard let deletion = changes.deletions.first(where: { $0.zoneID == Self.zone }) else { break }
+            memory.forget()
+            if deletion.reason == .purged { memory.isPaused = true } else { rebuild(syncEngine) }
+            save()
+        case .fetchedRecordZoneChanges(let changes):
+            receive(changes.modifications.map(\.record), deleted: changes.deletions.map(\.recordID))
+            push()
+        case .sentRecordZoneChanges(let changes):
+            settle(changes, syncEngine)
+        case .sentDatabaseChanges(let changes):
+            for failure in changes.failedZoneSaves { NSLog("iCloud zone not saved: %@", "\(failure.error.code)") }
+        default: break
+        }
+    }
+
+    private func meet(_ user: CKRecord.ID, _ engine: CKSyncEngine) {
+        // Another account knows nothing of what the one before had.
+        if memory.account != user.recordName { memory.forget() }
+        memory.account = user.recordName
+        memory.isPaused = false
+        rebuild(engine)
+        save()
+    }
+
+    /// The engine drops what was queued when the account or the zone goes.
+    private func rebuild(_ engine: CKSyncEngine) {
+        engine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: Self.zone))])
+        engine.state.add(pendingRecordZoneChanges: pending)
+    }
+
+    private func settle(_ changes: CKSyncEngine.Event.SentRecordZoneChanges, _ engine: CKSyncEngine) {
+        // Only these can go again at once: anything else would fail the same way, over and over.
+        var again = Set(changes.savedRecords.map(\.recordID)).union(changes.deletedRecordIDs)
+        sent(changes.savedRecords, deleted: changes.deletedRecordIDs)
+        var isZoneGone = false
+        for failure in changes.failedRecordSaves {
+            let id = failure.record.recordID
+            switch failure.error.code {
+            case .serverRecordChanged:
+                if let server = failure.error.serverRecord, receive([server]).isEmpty { again.insert(id) }
+            case .unknownItem:
+                // Deleted elsewhere while it was being changed here: the change stays.
+                forget(id)
+                again.insert(id)
+            case .zoneNotFound: isZoneGone = true
+            case .userDeletedZone:
+                memory.forget()
+                memory.isPaused = true
+            default: NSLog("iCloud record not saved: %@", "\(failure.error.code)")
+            }
+        }
+        for (id, error) in changes.failedRecordDeletes where error.code == .unknownItem { forget(id) }
+        if isZoneGone {
+            memory.forget()
+            rebuild(engine)
+        } else {
+            engine.state.add(pendingRecordZoneChanges: pending.filter {
+                switch $0 {
+                case .saveRecord(let id), .deleteRecord(let id): again.contains(id)
+                @unknown default: false
+                }
+            })
+        }
+        save()
+    }
+}
+
+// MARK: Two devices that changed the same thing
+
+/// Whoever changed it since the server was last heard is right; if both did, the one in hand.
+/// With nothing in common to start from, what is in iCloud came first.
+private nonisolated func pick<Value: Equatable>(_ local: Value, _ base: Value?, _ server: Value) -> Value {
+    guard let base else { return server }
+    return local == base ? server : local
+}
+
+nonisolated extension Mark {
+    /// Nil is a mark that is not there. A change outlives a deletion, and no note is lost.
+    static func merging(_ local: Mark?, _ base: Mark?, _ server: Mark?) -> Mark? {
+        if local == base { return server }
+        if server == base { return local }
+        guard let local, let server else { return local ?? server }
+        func bare(_ mark: Mark) -> Mark {
+            var mark = mark
+            mark.note = nil
+            return mark
+        }
+        var merged = pick(bare(local), base.map(bare), bare(server))
+        if let base, local.note == base.note {
+            merged.note = server.note
+        } else if let base, server.note == base.note {
+            merged.note = local.note
+        } else {
+            merged.note = joined(server.note, local.note)
+        }
+        return merged
+    }
+
+    /// Both notes, once each.
+    static func joined(_ first: String?, _ second: String?) -> String? {
+        guard let first, let second else { return first ?? second }
+        if first.contains(second) { return first }
+        return second.contains(first) ? second : "\(first)\n\(second)"
+    }
+}
+
+nonisolated extension Person {
+    static func merging(_ local: Person, _ base: Person?, _ server: Person) -> Person {
+        // Still at the first run: the reader is back, on a new iPhone or after deleting the app.
+        guard local.isReady else { return server }
+        var merged = local
+        merged.name = pick(local.name, base?.name, server.name)
+        merged.avatar = pick(local.avatar, base?.avatar, server.avatar)
+        merged.reminders = pick(local.reminders, base?.reminders, server.reminders)
+        merged.habit = Habit.merging(local.habit, base?.habit, server.habit)
+        return merged
+    }
+}

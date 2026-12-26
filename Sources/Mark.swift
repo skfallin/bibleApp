@@ -40,6 +40,8 @@ nonisolated struct Mark: Codable, Identifiable, Equatable, Sendable {
         case .note: "Nota"
         }
     }
+    /// A place the app can work with.
+    var isSound: Bool { 0 <= start.verse && start.verse <= end.verse && end.verse < 1_000_000 }
     /// Leaves something on the paper.
     var isDrawn: Bool { shape != .page && shape != .note }
     /// Chapter and verses, as in "14,26-27".
@@ -85,6 +87,10 @@ nonisolated extension Int {
     @ObservationIgnored private let store: Store<[Mark]>
 
     var canUndo: Bool { !past.isEmpty }
+    /// False while the saved marks may still have to be read.
+    var isLoaded: Bool { store.canSave }
+    var wasFound: Bool { store.wasFound }
+    var isSaved: Bool { store.isSaved }
 
     init(file: URL = .applicationSupportDirectory.appending(path: "Marks.json")) {
         store = Store(file: file)
@@ -101,12 +107,24 @@ nonisolated extension Int {
     }
 
     private func load() -> [Mark]? {
-        let saved = store.load { $0.allSatisfy { 0 <= $0.start.verse && $0.start.verse <= $0.end.verse && $0.end.verse < 1_000_000 } }
         // Older builds kept apart the two halves of a verse marked on two pages.
-        return saved?.reduce(into: []) { all, mark in
+        store.load { $0.allSatisfy(\.isSound) }.map(Self.joined)
+    }
+
+    /// Always in the same order, so that every device joins the same marks into the same one.
+    private static func joined(_ marks: [Mark]) -> [Mark] {
+        marks.sorted { ($0.date, $0.id.uuidString) < ($1.date, $1.id.uuidString) }.reduce(into: []) { all, mark in
             let joins = mark.shape == .underline || mark.shape == .highlight
             all = joins ? Recognition.adding(mark, to: all, words: []) : all + [mark]
         }
+    }
+
+    /// Every mark, after another device has changed some.
+    func receive(_ marks: [Mark]) {
+        all = Self.joined(marks)
+        // shortcut: the steps to take back are lost, change each of them too if two devices are ever used at once.
+        forgetPast()
+        save()
     }
 
     func change(to marks: [Mark]) {

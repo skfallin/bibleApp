@@ -23,8 +23,15 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         CADisableMinimumFrameDurationOnPhone: true
+        UIBackgroundModes: [remote-notification]
         UIApplicationSceneManifest: {UIApplicationSupportsMultipleScenes: false}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight, UIInterfaceOrientationPortraitUpsideDown]
+    entitlements:
+      path: Bibbia.entitlements
+      properties:
+        aps-environment: development
+        com.apple.developer.icloud-services: [CloudKit]
+        com.apple.developer.icloud-container-identifiers: [iCloud.com.skfallin.bibbia]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.skfallin.bibbia

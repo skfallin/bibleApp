@@ -5,6 +5,10 @@ final class Store<Value: Codable> {
     private let file: URL
     /// False while the file may hold something not read yet: iOS can start the app before the phone is unlocked.
     private(set) var canSave = false
+    /// Whether the file was there and could be read.
+    private(set) var wasFound = false
+    /// Whether the file holds the last value given to it.
+    private(set) var isSaved = true
 
     init(file: URL) { self.file = file }
 
@@ -21,6 +25,7 @@ final class Store<Value: Codable> {
         }
         if let value = try? JSONDecoder().decode(Value.self, from: data), isSound(value) {
             canSave = true
+            wasFound = true
             return value
         }
         // Set aside for a build that can read it.
@@ -35,10 +40,12 @@ final class Store<Value: Codable> {
     }
 
     func save(_ value: Value) {
+        isSaved = false
         guard canSave else { return }
         do {
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try JSONEncoder().encode(value).write(to: file, options: .atomic)
+            isSaved = true
         } catch {
             // shortcut: a full disk is only logged, tell the reader if it ever happens to someone.
             NSLog("%@ not saved: %@", file.lastPathComponent, "\(error)")
