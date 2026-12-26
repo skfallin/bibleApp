@@ -209,6 +209,8 @@ final class Finger: UITouch {
     override var phase: UITouch.Phase { stage }
     override var timestamp: TimeInterval { time }
     override func preciseLocation(in view: UIView?) -> CGPoint { point }
+    var taps = 1
+    override var tapCount: Int { taps }
     var isPencil = false
     override var type: UITouch.TouchType { isPencil ? .pencil : .direct }
     func move(_ x: CGFloat, _ y: CGFloat) { point = CGPoint(x: x, y: y); stage = .moved; time += 0.02 }

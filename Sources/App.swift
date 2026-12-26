@@ -2,7 +2,7 @@ import SwiftUI
 
 @main
 struct BibbiaApp: App {
-    @State private var reader = Reader()
+    @State private var reader: Reader
     @State private var marks: Marks
     @State private var pen = Pen()
     @State private var profile: Profile
@@ -10,6 +10,10 @@ struct BibbiaApp: App {
     @Environment(\.scenePhase) private var phase
 
     init() {
+        let reader = Reader()
+        reader.systemIsDark = UITraitCollection.current.userInterfaceStyle == .dark
+        Look.now = reader.look
+        _reader = State(initialValue: reader)
         let marks = Marks(), profile = Profile()
         let cloud = Cloud(marks: marks, profile: profile)
         _marks = State(initialValue: marks)
@@ -22,7 +26,7 @@ struct BibbiaApp: App {
     var body: some Scene {
         WindowGroup {
             ReadingView(reader: reader, marks: marks, pen: pen, profile: profile)
-                .preferredColorScheme(.light)
+                .preferredColorScheme(reader.appearance == .system ? nil : reader.appearance == .dark ? .dark : .light)
                 .onChange(of: phase, initial: true) {
                     if phase == .background { cloud.leave() }
                     guard phase == .active else { return }
@@ -38,7 +42,7 @@ struct BibbiaApp: App {
 
 /// The book, its buttons in the margin and the card a button opens.
 private struct ReadingView: View {
-    private enum Panel { case bookmark, text, index }
+    private enum Panel { case bookmark, version, style, index }
 
     let reader: Reader
     let marks: Marks
@@ -49,6 +53,7 @@ private struct ReadingView: View {
     /// Where the clock's column ends. It grows when a timer or another activity joins the clock.
     @State private var clockBottom: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         GeometryReader { geometry in
@@ -62,7 +67,7 @@ private struct ReadingView: View {
             ZStack(alignment: top ? .topTrailing : .bottomTrailing) {
                 Pages(reader: reader, marks: marks, pen: pen, ref: book, covered: panel != nil || !isReady)
                     .accessibilityHidden(panel != nil || !isReady)
-                Color(BookText.ink).opacity(panel == nil ? 0 : 0.12)
+                Color(BookText.shade).opacity(panel == nil ? 0 : reader.paper.isDark ? 0.4 : 0.12)
                     .onTapGesture {
                         // The first tap only puts the keyboard away.
                         if isKeyboard(safe.bottom) {
@@ -96,6 +101,8 @@ private struct ReadingView: View {
         .background(Color(BookLayout.paper))
         .overlay { if !isReady { FirstRun(profile: profile, pen: pen, book: book) } }
         .modifier(Appointments(reader: reader, profile: profile, isOpen: isReady && panel == nil))
+        .onChange(of: scheme, initial: true) { if reader.appearance == .system { reader.systemIsDark = scheme == .dark } }
+        .onChange(of: reader.look) { Look.now = reader.look }
         // What was drawn last time is no longer a slip to take back.
         .onChange(of: pen.isOn) { marks.forgetPast() }
         .animation(motion, value: pen.isOn)
@@ -123,7 +130,7 @@ private struct ReadingView: View {
                 Image(systemName: marks.savedPages(reader).isEmpty ? "bookmark" : "bookmark.fill").font(.system(size: 17, weight: .semibold))
             }
             .accessibilityValue(marks.savedPages(reader).isEmpty ? "" : "Pagina salvata")
-            button(.text, "Testo e versione") { Text("Aa").font(.system(size: 17, weight: .semibold)) }
+            textButton
             Button {
                 show(nil)
                 pen.isOn.toggle()
@@ -134,6 +141,18 @@ private struct ReadingView: View {
                 .accessibilityShowsLargeContentViewer { Image(systemName: "pencil.tip"); Text("Penna") }
             button(.index, "Indice") { Image(systemName: "list.bullet").font(.system(size: 17, weight: .semibold)) }
         }
+    }
+
+    /// A tap for the version, changed while reading. How the page looks is chosen once, so it takes a hold.
+    private var textButton: some View {
+        let isOpen = panel == .version || panel == .style
+        return Button { show(isOpen ? nil : .version) } label: { Text("Aa").font(.system(size: 17, weight: .semibold)) }
+            .buttonStyle(RoundButton(selected: isOpen))
+            .highPriorityGesture(LongPressGesture(minimumDuration: 0.4).onEnded { _ in show(.style) })
+            .sensoryFeedback(.impact, trigger: panel == .style) { $1 }
+            .accessibilityLabel("Versione")
+            .accessibilityAddTraits(isOpen ? .isSelected : [])
+            .accessibilityAction(named: "Aspetto della pagina") { show(.style) }
     }
 
     private func button(_ target: Panel, _ name: String, @ViewBuilder icon: () -> some View) -> some View {
@@ -180,8 +199,8 @@ private struct ReadingView: View {
                     .frame(width: width)
                     .modifier(Card())
                     .transition(growing(from: top ? UnitPoint(x: 1, y: 0.25) : .bottomTrailing))
-            case .text:
-                TextPanel(reader: reader)
+            case .version, .style:
+                TextPanel(reader: reader, styling: panel == .style)
                     .frame(width: min(width, 340))
                     .modifier(Card())
                     .transition(growing(from: top ? UnitPoint(x: 1, y: 0.1) : .bottomTrailing))
@@ -305,7 +324,7 @@ private struct Pages: UIViewRepresentable {
 
     func updateUIView(_ view: BookView, context: Context) {
         // Reading them here is what makes SwiftUI call back when they change.
-        _ = (reader.version, reader.size, reader.place, marks.all)
+        _ = (reader.version, reader.size, reader.place, reader.look, reader.zoom, reader.stop, marks.all)
         // Under a card VoiceOver keeps to the card and the buttons, which also close it.
         view.isAccessibilityElement = !covered
         view.follow()
@@ -313,7 +332,7 @@ private struct Pages: UIViewRepresentable {
 }
 
 /// Paper, a little lighter than the page it lies on.
-let card = Color(red: 0.984, green: 0.962, blue: 0.922)
+var card: Color { Color(Look.now.paper.card) }
 
 private struct RoundButton: ButtonStyle {
     let selected: Bool
@@ -324,7 +343,7 @@ private struct RoundButton: ButtonStyle {
             .frame(width: 44, height: 44)
             .background(selected ? Color(BookText.ink) : card, in: .circle)
             .overlay { Circle().strokeBorder(Color(BookText.ink).opacity(0.16)) }
-            .shadow(color: Color(BookText.ink).opacity(0.14), radius: 3, y: 1)
+            .shadow(color: Color(BookText.shade).opacity(0.14), radius: 3, y: 1)
             .contentShape(.circle)
             .scaleEffect(configuration.isPressed ? 0.93 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
@@ -338,13 +357,13 @@ private struct Tucked: ViewModifier {
             .background(card)
             // It bends into the fold like the page under it.
             .overlay(alignment: .leading) {
-                LinearGradient(colors: [Color(BookText.ink).opacity(0.22), Color(BookText.ink).opacity(0.05), .clear], startPoint: .leading, endPoint: .trailing)
+                LinearGradient(colors: [Color(BookText.shade).opacity(0.22), Color(BookText.shade).opacity(0.05), .clear], startPoint: .leading, endPoint: .trailing)
                     .frame(width: 18)
                     .allowsHitTesting(false)
             }
             .clipShape(shape)
             .overlay { shape.strokeBorder(Color(BookText.ink).opacity(0.12)) }
-            .shadow(color: Color(BookText.ink).opacity(0.22), radius: 14, x: 3, y: 6)
+            .shadow(color: Color(BookText.shade).opacity(0.22), radius: 14, x: 3, y: 6)
             .accessibilityElement(children: .contain)
     }
 }
@@ -355,7 +374,7 @@ private struct Card: ViewModifier {
             .background(card)
             .clipShape(.rect(cornerRadius: 26, style: .continuous))
             .overlay { RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(Color(BookText.ink).opacity(0.12)) }
-            .shadow(color: Color(BookText.ink).opacity(0.22), radius: 22, y: 8)
+            .shadow(color: Color(BookText.shade).opacity(0.22), radius: 22, y: 8)
             .accessibilityElement(children: .contain)
     }
 }
