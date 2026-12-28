@@ -45,6 +45,12 @@ struct TextPanel: View {
             if reader.version == .libera {
                 Text("Traduzione in revisione: mancano alcuni versetti, per esempio Luca 17:36 e Atti 8:37.")
             }
+            if reader.version == .nta {
+                Text("Revisione 26.11, CC BY-SA 4.0. NTA — Nuova Traduzione Aperta, derivata dalla Open Translation Bible, edizione italiana.")
+            }
+            if reader.version == .aperta {
+                Text("CC BY-SA 4.0. Bibbia Aperta — Open Translation Bible, edizione italiana.")
+            }
             Text("Tieni premuto Aa per cambiare l’aspetto della pagina.")
         }
         .font(.footnote)
@@ -222,7 +228,7 @@ struct TextPanel: View {
         Text(version.name)
             .font(.custom("IowanOldStyle-Roman", size: 19, relativeTo: .body))
             .foregroundStyle(Color(BookText.ink))
-        Text(version == .libera ? "\(version.year), bozza" : version.year)
+        Text(version.note.map { "\(version.year), \($0)" } ?? version.year)
             .font(.footnote)
             .foregroundStyle(Color(BookText.ink).opacity(0.7))
     }

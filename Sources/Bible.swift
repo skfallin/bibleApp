@@ -2,13 +2,15 @@ import Foundation
 
 nonisolated enum Version: String, Codable, CaseIterable, Sendable {
     // The raw value is the folder in Resources/Bible.
-    case riveduta = "riv", diodati = "dio", libera = "fbl"
+    case riveduta = "riv", diodati = "dio", libera = "fbl", nta = "nta", aperta = "otb"
 
     var name: String {
         switch self {
         case .riveduta: "Riveduta"
         case .diodati: "Diodati"
         case .libera: "Bibbia della libertà"
+        case .nta: "Nuova Traduzione Aperta"
+        case .aperta: "Bibbia Aperta"
         }
     }
     /// For the margin of the page.
@@ -17,6 +19,8 @@ nonisolated enum Version: String, Codable, CaseIterable, Sendable {
         case .riveduta: "Riv."
         case .diodati: "Diod."
         case .libera: "Lib."
+        case .nta: "NTA"
+        case .aperta: "Ap."
         }
     }
     var year: String {
@@ -24,6 +28,15 @@ nonisolated enum Version: String, Codable, CaseIterable, Sendable {
         case .riveduta: "1927"
         case .diodati: "1885"
         case .libera: "2026"
+        case .nta: "2026"
+        case .aperta: "2026"
+        }
+    }
+    var note: String? {
+        switch self {
+        case .libera: "bozza"
+        case .nta: "in revisione"
+        default: nil
         }
     }
     var parts: [Part] { self == .libera ? Part.allCases : [.old, .new] }

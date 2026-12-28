@@ -72,7 +72,7 @@ Bibbia was made for iPhone Duo. Unfold the phone and you have an open book in yo
   <img src="docs/images/page-turn.gif" alt="A page curling and turning as the finger drags it" width="720">
 </p>
 
-* **Three versions, all offline.** Riveduta (1927), Diodati (1885) and Bibbia della libertà (2026), which its editors still call a draft.
+* **Five versions, all offline.** Riveduta (1927), Diodati (1885), Bibbia della libertà (2026), Nuova Traduzione Aperta (2026) and Bibbia Aperta (2026).
 * **A pen that knows the text.** Circle, underline or highlight with a finger or Apple Pencil. The stroke snaps to the words, follows them when the text size changes, and the verse stays marked in the other versions too.
 * **Your page, your way.** Six typefaces, seven text sizes, line spacing, and six papers: three light, three dark.
 * **Your place, kept.** Mark the verse where you stopped, and add bookmarks with notes.
@@ -176,6 +176,12 @@ The texts are already in `Resources/Bible`. To build them again, download `ita19
 python3 -I tools/testi.py ita1927_vpl.txt ita1885_vpl.txt itafb_vpl.txt
 ```
 
+`nta` and `otb` come from `https://github.com/NTA-nuova-traduzione-aperta/bibbia` and `https://github.com/OpenTranslationBible/open-bible`. To build them again:
+
+```sh
+python3 -I tools/aperte.py
+```
+
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 
@@ -184,7 +190,7 @@ python3 -I tools/testi.py ita1927_vpl.txt ita1885_vpl.txt itafb_vpl.txt
 ## Roadmap
 
 - [x] Page turn that follows the finger
-- [x] Three offline versions
+- [x] Five offline versions
 - [x] Pen, highlighter and bookmarks
 - [x] Goals, streak and reminders
 - [x] Private copy on iCloud
@@ -224,7 +230,7 @@ Bug reports and ideas are welcome: [open an issue](https://github.com/skfallin/b
 
 Copyright (C) 2026 skfallin. The code is distributed under the GNU General Public License v3.0: you can use it and change it, but if you distribute an app based on it, you must publish its source code under the same license. See [`LICENSE`](LICENSE) for more information.
 
-The Bible texts are in the public domain. The avatars are by another author, under the MIT License, in `Resources/Avatars/LICENSE.txt`.
+Riveduta, Diodati and Bibbia della libertà are in the public domain. Nuova Traduzione Aperta and Bibbia Aperta are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), with attribution in [`CREDITS.md`](CREDITS.md) and in the app. The avatars are by another author, under the MIT License, in `Resources/Avatars/LICENSE.txt`.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -244,7 +250,8 @@ Project Link: [https://github.com/skfallin/bibleApp](https://github.com/skfallin
 <!-- ACKNOWLEDGMENTS -->
 ## Acknowledgments
 
-* [eBible.org](https://ebible.org) for the three Italian texts
+* [eBible.org](https://ebible.org) for the three public-domain Italian texts
+* [Nuova Traduzione Aperta (NTA)](https://nta-nuova-traduzione-aperta.github.io) and [Open Translation Bible](https://openbible.uk) for the two CC BY-SA 4.0 Italian texts
 * Winkfold avatars by Aditya ([adityakodez](https://github.com/adityakodez))
 * [Best-README-Template](https://github.com/othneildrew/Best-README-Template)
 
