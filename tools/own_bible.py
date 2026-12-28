@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Turns your own PDF of the Nuova Riveduta (the laparola.net e-book) into a file the app can bring in.
+"""Turns your own Nuova Riveduta (the laparola.net PDF) or Riveduta 2020 (it_irb20.json) into a file the app can bring in.
 
-The text is under copyright: keep the file for yourself, and never in this repository. Needs poppler
+The text is under copyright: keep the file for yourself, and never in this repository. The PDF needs poppler
 (`brew install poppler`). Run with:
 
-    python3 -I tools/nuova_riveduta.py Bibbia.pdf ~/Documents/NuovaRiveduta.json
+    python3 -I tools/own_bible.py Bibbia.pdf ~/Documents/NuovaRiveduta.json
+    python3 -I tools/own_bible.py it_irb20.json ~/Documents/Riveduta2020.json
 """
 import html
 import json
@@ -17,7 +18,10 @@ import tempfile
 CODES = """GEN EXO LEV NUM DEU JOS JDG RUT 1SA 2SA 1KI 2KI 1CH 2CH EZR NEH EST JOB PSA PRO ECC SOL ISA JER LAM EZE
 DAN HOS JOE AMO OBA JON MIC NAH HAB ZEP HAG ZEC MAL MAT MAR LUK JOH ACT ROM 1CO 2CO GAL EPH PHI COL 1TH 2TH 1TI 2TI
 TIT PHM HEB JAM 1PE 2PE 1JO 2JO 3JO JUD REV""".split()
-CHAPTERS, VERSES = 1189, 31105
+CHAPTERS, VERSES = 1189, {"nr": 31105, "r20": 31106}
+# Verses the file of the Riveduta 2020 has stuck to the end of the one before: (book, chapter, verse, how it starts).
+STUCK = [("GEN", 26, 35, "Esse furono causa"), ("1CH", 8, 40, "I figli di Ulam"), ("1CH", 11, 47, "Eliel, Obed"),
+         ("JER", 15, 21, '"E ti libererò'), ("AMO", 3, 14, '"Il giorno che io'), ("1CO", 5, 13, "Quelli di fuori li")]
 MATTHEW = CODES.index("MAT")
 # The font of the names of the books.
 TITLE = 3
@@ -133,9 +137,21 @@ def clean(text):
     return re.sub(r"(?<=[a-zà-ù])– (?=[A-Z])", "–", text.replace("[ ", "[")).strip()
 
 
+def riveduta_2020(file):
+    found = json.loads(pathlib.Path(file).read_text(encoding="utf-8-sig"))
+    books = {code: book["chapters"] for code, book in zip(CODES, found, strict=True)}
+    for code, chapter, number, start in STUCK:
+        verses = books[code][chapter - 1]
+        before, after = verses[number - 2].split(" " + start)
+        verses[number - 2:number - 1] = [before, start + after]
+    # A note of the editors.
+    books["PRO"][23][21] = books["PRO"][23][21].replace(" (versetti 23-34)", "")
+    return books
+
+
 def main():
-    pdf, out = sys.argv[1:]
-    books = Reading().read(pdf)
+    source, out = sys.argv[1:]
+    version, books = ("r20", riveduta_2020(source)) if source.endswith(".json") else ("nr", Reading().read(source))
     for chapter in (c for chapters in books.values() for c in chapters):
         for i in range(len(chapter) - 1):
             # A bracket opened just before a number belongs to the next verse.
@@ -143,10 +159,10 @@ def main():
                 chapter[i], chapter[i + 1] = chapter[i][:-1].strip(), "[" + chapter[i + 1]
     chapters = [c for b in books.values() for c in b]
     verses = [v for c in chapters for v in c]
-    wrong = [v for v in verses if not v or re.search(r"\d", v)]
-    if list(books) != CODES or len(chapters) != CHAPTERS or len(verses) != VERSES or wrong:
-        sys.exit(f"Not the PDF this was made for: {len(books)} books, {len(chapters)} chapters, {len(verses)} verses, {len(wrong)} wrong")
-    pathlib.Path(out).expanduser().write_text(json.dumps({"version": "nr", "books": books}, ensure_ascii=False), encoding="utf8")
+    wrong = [v for v in verses if not v or re.search(r"\d", v.replace("numero è 666", ""))]
+    if list(books) != CODES or len(chapters) != CHAPTERS or len(verses) != VERSES[version] or wrong:
+        sys.exit(f"Not the file this was made for: {len(books)} books, {len(chapters)} chapters, {len(verses)} verses, {len(wrong)} wrong")
+    pathlib.Path(out).expanduser().write_text(json.dumps({"version": version, "books": books}, ensure_ascii=False), encoding="utf8")
     print(f"{len(books)} books, {len(chapters)} chapters, {len(verses)} verses")
 
 

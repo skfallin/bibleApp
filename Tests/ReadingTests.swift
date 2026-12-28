@@ -166,3 +166,17 @@ struct WholeBibleTests {
     #expect(!buttonsFit(under: 264, in: 402))
     #expect(buttonsFit(under: 208, in: 669))
 }
+
+@MainActor     @Test func aHiddenVersionLeavesTheMenuButNotItsMarks() {
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        let reader = Reader(defaults: defaults)
+        reader.hidden = [.diodati, .libera]
+        let again = Reader(defaults: defaults)
+        #expect(again.hidden == [.diodati, .libera])
+        #expect(!again.versions.contains(.diodati) && again.versions.contains(.nta))
+        // Only this one has the book: the bookmark opens it, and the menu shows where one is.
+        again.open(Stop(version: .libera, book: "TOB", verse: 1001))
+        #expect(again.version == .libera && again.versions.contains(.libera))
+        again.version = .riveduta
+        #expect(!again.versions.contains(.libera))
+    }

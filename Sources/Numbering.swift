@@ -58,6 +58,7 @@ nonisolated enum Numbering {
         ],
         .aperta: ["3JO": [1015: 1014]],
         .nuova: ["MAR": [9051: 9050]],
+        .riveduta2020: ["MAR": [9051: 9050], "PSA": [123005: 123004]],
     ]
 
     /// Verses of the Riveduta that land on the verse of the other Bible, where the runs cannot say it.
@@ -67,8 +68,8 @@ nonisolated enum Numbering {
         ],
     ]
 
-    /// The Nuova Riveduta counts like the NTA, but for the end of Mark 9.
-    private static func like(_ version: Version) -> Version { version == .nuova ? .nta : version }
+    /// The Nuova Riveduta and the Riveduta 2020 count like the NTA, but for the verses in `split`.
+    private static func like(_ version: Version) -> Version { version.isOwn ? .nta : version }
 
     /// Nil when the other Bible lacks the book.
     static func verse(_ verse: Int, book: String, from: Version, to: Version) -> Int? {

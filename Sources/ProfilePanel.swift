@@ -78,12 +78,14 @@ private extension Cloud.Backup {
 }
 
 struct ProfilePanel: View {
+    let reader: Reader
     let profile: Profile
     let pen: Pen
     let open: (Place) -> Void
     let back: () -> Void
     @Environment(Cloud.self) private var cloud
     @State private var choosesFace = false
+    @State private var showsVersions = false
     /// nil until iOS has asked.
     @State private var isAllowed: Bool?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -91,9 +93,23 @@ struct ProfilePanel: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
+        // The profile stays where it was, for when the versions close.
+        ZStack {
+            settings.opacity(showsVersions ? 0 : 1).accessibilityHidden(showsVersions)
+            if showsVersions { VersionsPanel(reader: reader) { show(false) }.transition(.opacity) }
+        }
+    }
+
+    private func show(_ versions: Bool) {
+        withAnimation(.easeOut(duration: 0.2)) { showsVersions = versions } completion: {
+            UIAccessibility.post(notification: .screenChanged, argument: nil)
+        }
+    }
+
+    private var settings: some View {
         @Bindable var profile = profile
         @Bindable var pen = pen
-        VStack(alignment: .leading, spacing: 0) {
+        return VStack(alignment: .leading, spacing: 0) {
             Button(action: back) {
                 Label("Indice", systemImage: "chevron.left").font(.body.weight(.medium)).frame(minHeight: 44).contentShape(.rect)
             }
@@ -108,6 +124,7 @@ struct ProfilePanel: View {
                     GoalForm(profile: profile)
                     reminders($profile.person.reminders)
                     pencil($pen.pencilOnly)
+                    versions
                     backup
                     licence
                 }
@@ -168,6 +185,28 @@ struct ProfilePanel: View {
                 .font(.footnote)
                 .foregroundStyle(Color(BookText.ink).opacity(0.75))
         }
+    }
+
+    private var versions: some View {
+        Button { show(true) } label: {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Versioni della Bibbia").font(.book(19))
+                    Text("Scopri cosa sono, nascondi quelle che non leggi o importane una tua.")
+                        .font(.footnote)
+                        .foregroundStyle(Color(BookText.ink).opacity(0.75))
+                }
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Color(BookText.ink).opacity(0.55))
+            }
+            .frame(minHeight: 44)
+            .contentShape(.rect)
+        }
+        .buttonStyle(PressedRow())
+        .accessibilityElement(children: .combine)
     }
 
     private var backup: some View {

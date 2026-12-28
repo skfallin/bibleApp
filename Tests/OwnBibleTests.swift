@@ -9,7 +9,7 @@ struct OwnBibleTests {
         var books: [String: [[String]]]
     }
     private let place = URL.temporaryDirectory.appending(path: UUID().uuidString)
-    private var folder: URL { place.appending(path: "Bible/nr") }
+    private var root: URL { place.appending(path: "Bible") }
     private let mark = Book.new[1]
 
     private func file(_ change: (inout File) -> Void = { _ in }) throws -> URL {
@@ -22,30 +22,34 @@ struct OwnBibleTests {
     }
 
     @Test func aWholeBibleComesIn() throws {
-        try OwnBible.bring(file(), to: folder)
-        for book in Version.nuova.books { #expect(OwnBible.verses(book, in: folder) == BookText.verses(book, .nta)) }
-        #expect(try folder.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+        #expect(try OwnBible.bring(file(), to: root) == .nuova)
+        for book in Version.nuova.books { #expect(OwnBible.verses(book, .nuova, in: root) == BookText.verses(book, .nta)) }
+        #expect(try OwnBible.folder(.nuova, in: root).resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
         // Again, over the one before, with nothing left behind.
-        try OwnBible.bring(file { $0.books["MAR"]![0][0] = "Altro" }, to: folder)
-        #expect(OwnBible.verses(mark, in: folder)[0][0] == "Altro")
-        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.deletingLastPathComponent().path) == ["nr"])
+        _ = try OwnBible.bring(file { $0.books["MAR"]![0][0] = "Altro" }, to: root)
+        #expect(OwnBible.verses(mark, .nuova, in: root)[0][0] == "Altro")
+        // Another one, beside it.
+        #expect(try OwnBible.bring(file { $0.version = "r20" }, to: root) == .riveduta2020)
+        #expect(OwnBible.verses(mark, .riveduta2020, in: root) == BookText.verses(mark, .nta))
+        #expect(OwnBible.verses(mark, .nuova, in: root)[0][0] == "Altro")
+        #expect(try Set(FileManager.default.contentsOfDirectory(atPath: root.path)) == ["nr", "r20"])
     }
 
     @Test func anythingElseStaysOutAndTouchesNothing() throws {
-        try OwnBible.bring(file(), to: folder)
+        _ = try OwnBible.bring(file(), to: root)
         let wrong: [(inout File) -> Void] = [
             { $0.version = "riv" }, { $0.books["REV"] = nil }, { $0.books["MAR"]!.removeLast() }, { $0.books["MAR"]![3] = [] },
             { $0.books["MAR"]![3][2] = " " }, { $0.books["MAR"]![3] = Array(repeating: "a", count: 1000) },
         ]
-        for change in wrong { #expect(throws: (any Error).self) { try OwnBible.bring(file(change), to: folder) } }
+        for change in wrong { #expect(throws: (any Error).self) { try OwnBible.bring(file(change), to: root) } }
         let other = place.appending(path: "Altro.json")
         try Data("%PDF-1.5".utf8).write(to: other)
-        #expect(throws: (any Error).self) { try OwnBible.bring(other, to: folder) }
-        #expect(OwnBible.verses(mark, in: folder) == BookText.verses(mark, .nta))
+        #expect(throws: (any Error).self) { try OwnBible.bring(other, to: root) }
+        #expect(OwnBible.verses(mark, .nuova, in: root) == BookText.verses(mark, .nta))
     }
 
     @Test func withoutTheFileTheAppGoesOn() {
-        #expect(OwnBible.verses(mark, in: folder).count == 16)
+        #expect(OwnBible.verses(mark, .nuova, in: root).count == 16)
         let defaults = UserDefaults(suiteName: UUID().uuidString)!
         defaults.set("nr", forKey: "version")
         #expect(Reader(defaults: defaults).version == (Version.nuova.isAvailable ? .nuova : .riveduta))

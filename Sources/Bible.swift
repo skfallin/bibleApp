@@ -4,11 +4,12 @@ nonisolated enum Version: String, Codable, CaseIterable, Sendable {
     // The raw value is the folder in Resources/Bible.
     case riveduta = "riv", diodati = "dio", libera = "fbl", nta = "nta", aperta = "otb"
     /// Not in the app, see OwnBible.
-    case nuova = "nr"
+    case nuova = "nr", riveduta2020 = "r20"
 
+    var isOwn: Bool { self == .nuova || self == .riveduta2020 }
     /// Those that come with the app.
-    static let bundled = allCases.filter { $0 != .nuova }
-    var isAvailable: Bool { self != .nuova || FileManager.default.fileExists(atPath: OwnBible.folder.path) }
+    static let bundled = allCases.filter { !$0.isOwn }
+    var isAvailable: Bool { !isOwn || FileManager.default.fileExists(atPath: OwnBible.folder(self).path) }
 
     var name: String {
         switch self {
@@ -18,6 +19,7 @@ nonisolated enum Version: String, Codable, CaseIterable, Sendable {
         case .nta: "Nuova Traduzione Aperta"
         case .aperta: "Bibbia Aperta"
         case .nuova: "Nuova Riveduta"
+        case .riveduta2020: "Riveduta 2020"
         }
     }
     /// For the margin of the page.
@@ -29,9 +31,11 @@ nonisolated enum Version: String, Codable, CaseIterable, Sendable {
         case .nta: "NTA"
         case .aperta: "Ap."
         case .nuova: "N. Riv."
+        case .riveduta2020: "Riv. 20"
         }
     }
-    var year: String {
+    /// Nil when the name already says it.
+    var year: String? {
         switch self {
         case .riveduta: "1927"
         case .diodati: "1885"
@@ -39,6 +43,7 @@ nonisolated enum Version: String, Codable, CaseIterable, Sendable {
         case .nta: "2026"
         case .aperta: "2026"
         case .nuova: "1994"
+        case .riveduta2020: nil
         }
     }
     var note: String? {
@@ -46,6 +51,19 @@ nonisolated enum Version: String, Codable, CaseIterable, Sendable {
         case .libera: "bozza"
         case .nta: "in revisione"
         default: nil
+        }
+    }
+    var details: String { [year, note].compactMap(\.self).joined(separator: ", ") }
+    /// To choose among them, with the credit that some licenses ask for.
+    var about: String {
+        switch self {
+        case .riveduta: "Revisione della Diodati sui testi ebraici e greci, preparata da un comitato protestante guidato da Giovanni Luzzi. L’italiano è solenne, con parole antiche come «Iddio» e «Figliuolo». Dio è «l’Eterno»."
+        case .diodati: "La Bibbia storica dei protestanti italiani, tradotta da Giovanni Diodati nel 1607 e qui in un’edizione dell’Ottocento. È la più lontana dall’italiano di oggi: «acciocchè», «perciocchè». Tra parentesi quadre ci sono le parole aggiunte dal traduttore."
+        case .libera: "Traduzione in italiano di oggi, pubblicata da eBible.org. È l’unica qui con i libri che le Bibbie protestanti non hanno, come Tobia, Sapienza e Maccabei. È ancora una bozza e mancano alcuni versetti, per esempio Luca 17:36 e Atti 8:37."
+        case .nta: "Italiano di oggi. Parte dalla Bibbia Aperta e la corregge un libro alla volta su ebraico e greco, anche con l’aiuto dell’intelligenza artificiale e sempre con una revisione umana. Nella revisione 26.11 i libri già rivisti sono 31 su 66.\n\nNTA — Nuova Traduzione Aperta, derivata dalla Open Translation Bible, edizione italiana. CC BY-SA 4.0."
+        case .aperta: "Italiano di oggi, da un progetto libero che pubblica la Bibbia in più di venti lingue. È il testo da cui parte la Nuova Traduzione Aperta, e le due si somigliano molto.\n\nBibbia Aperta — Open Translation Bible, edizione italiana. CC BY-SA 4.0."
+        case .nuova: "La Riveduta portata in un italiano moderno dalla Società Biblica di Ginevra, con un nuovo confronto con i testi originali. Dio è «il SIGNORE»."
+        case .riveduta2020: "La Riveduta senza le parole antiche, pubblicata da ADI-Media, la casa editrice delle Assemblee di Dio in Italia. Per il resto cambia poco: Dio è ancora «l’Eterno»."
         }
     }
     var parts: [Part] { self == .libera ? Part.allCases : [.old, .new] }

@@ -5,35 +5,11 @@ struct TextPanel: View {
     let reader: Reader
     let styling: Bool
     @Environment(\.dynamicTypeSize) private var type
-    @State private var isChoosing = false
-    @State private var isRemoving = false
-    @State private var hasFailed = false
 
     var body: some View {
         ViewThatFits(in: .vertical) {
             content
             ScrollView { content }
-        }
-        .fileImporter(isPresented: $isChoosing, allowedContentTypes: [.json]) { result in
-            do {
-                try OwnBible.bring(result.get())
-                reader.version = .nuova
-            } catch {
-                NSLog("Bible not brought in: %@", "\(error)")
-                hasFailed = true
-            }
-        }
-        .alert("Bibbia non importata", isPresented: $hasFailed) {} message: {
-            Text("Il file è incompleto o non è una Bibbia che l’app sa leggere.")
-        }
-        .confirmationDialog("Togliere la Nuova Riveduta da questo iPhone?", isPresented: $isRemoving, titleVisibility: .visible) {
-            Button("Togli", role: .destructive) {
-                // First the page, which still reads from it.
-                reader.version = .riveduta
-                try? FileManager.default.removeItem(at: OwnBible.folder)
-            }
-        } message: {
-            Text("I tuoi segni restano. Per rileggerla dovrai importare di nuovo il file.")
         }
     }
 
@@ -61,46 +37,15 @@ struct TextPanel: View {
     }
 
     @ViewBuilder private var versions: some View {
-        ForEach(Version.allCases.filter(\.isAvailable), id: \.self) { version in
+        ForEach(reader.versions, id: \.self) { version in
             row(version)
             Divider()
         }
-        if !Version.nuova.isAvailable {
-            action("Importa una Bibbia") { isChoosing = true }
-            Divider()
-        }
-        Group {
-            if reader.version == .libera {
-                Text("Traduzione in revisione: mancano alcuni versetti, per esempio Luca 17:36 e Atti 8:37.")
-            }
-            if reader.version == .nta {
-                Text("Revisione 26.11, CC BY-SA 4.0. NTA — Nuova Traduzione Aperta, derivata dalla Open Translation Bible, edizione italiana.")
-            }
-            if reader.version == .aperta {
-                Text("CC BY-SA 4.0. Bibbia Aperta — Open Translation Bible, edizione italiana.")
-            }
-            if reader.version == .nuova {
-                Text("Il testo è solo su questo iPhone: non va su iCloud né nei backup.")
-            }
-            Text("Tieni premuto Aa per cambiare l’aspetto della pagina.")
-        }
-        .font(.footnote)
-        .foregroundStyle(Color(BookText.ink).opacity(0.75))
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.top, 10)
-        if reader.version == .nuova {
-            action("Togli la Nuova Riveduta") { isRemoving = true }
-        }
-    }
-
-    private func action(_ name: String, _ act: @escaping () -> Void) -> some View {
-        Button(action: act) {
-            Text(name)
-                .foregroundStyle(Color(BookText.accent))
-                .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
-                .contentShape(.rect)
-        }
-        .buttonStyle(PressedRow())
+        Text("Nel profilo, dentro l’Indice, scegli quali versioni vedere qui e ne importi altre. Tieni premuto Aa per cambiare l’aspetto della pagina.")
+            .font(.footnote)
+            .foregroundStyle(Color(BookText.ink).opacity(0.75))
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 10)
     }
 
     private func heading(_ title: String) -> some View {
@@ -272,8 +217,10 @@ struct TextPanel: View {
         Text(version.name)
             .font(.custom("IowanOldStyle-Roman", size: 19, relativeTo: .body))
             .foregroundStyle(Color(BookText.ink))
-        Text(version.note.map { "\(version.year), \($0)" } ?? version.year)
-            .font(.footnote)
-            .foregroundStyle(Color(BookText.ink).opacity(0.7))
+        if !version.details.isEmpty {
+            Text(version.details)
+                .font(.footnote)
+                .foregroundStyle(Color(BookText.ink).opacity(0.7))
+        }
     }
 }

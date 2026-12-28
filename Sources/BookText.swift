@@ -12,7 +12,7 @@ nonisolated enum BookText {
 
     /// Chapters of verses. A verse this edition leaves out is empty.
     static func verses(_ book: Book, _ version: Version) -> [[String]] {
-        if version == .nuova { return OwnBible.verses(book) }
+        if version.isOwn { return OwnBible.verses(book, version) }
         // Bundled with the app: a missing file is a build error, not a runtime condition.
         let url = Bundle.main.url(forResource: book.code, withExtension: "json", subdirectory: "Bible/\(version.rawValue)")!
         return try! JSONDecoder().decode([[String]].self, from: Data(contentsOf: url))

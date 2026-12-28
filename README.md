@@ -73,6 +73,7 @@ Bibbia was made for iPhone Duo. Unfold the phone and you have an open book in yo
 </p>
 
 * **Five versions, all offline.** Riveduta (1927), Diodati (1885), Bibbia della libertà (2026), Nuova Traduzione Aperta (2026) and Bibbia Aperta (2026).
+* **Only the versions you want.** Your profile says what each version is, and you can hide the ones you do not read.
 * **A pen that knows the text.** Circle, underline or highlight with a finger or Apple Pencil. The stroke snaps to the words, follows them when the text size changes, and the verse stays marked in the other versions too.
 * **Your page, your way.** Six typefaces, seven text sizes, line spacing, and six papers: three light, three dark.
 * **Your place, kept.** Mark the verse where you stopped, and add bookmarks with notes.
@@ -182,15 +183,16 @@ python3 -I tools/testi.py ita1927_vpl.txt ita1885_vpl.txt itafb_vpl.txt
 python3 -I tools/aperte.py
 ```
 
-### Bring in your own Nuova Riveduta
+### Bring in your own Nuova Riveduta or Riveduta 2020
 
-The Nuova Riveduta (1994) is under copyright, so it is not in the app or in this repository. If you own the laparola.net PDF, turn it into a file on your Mac (it needs `brew install poppler`):
+The Nuova Riveduta (1994) and the Riveduta 2020 are under copyright, so they are not in the app or in this repository. If you own the laparola.net PDF of the first (it needs `brew install poppler`) or the `it_irb20.json` file of the second, turn it into a file for the app on your Mac:
 
 ```sh
-python3 -I tools/nuova_riveduta.py Bibbia.pdf ~/Documents/NuovaRiveduta.json
+python3 -I tools/own_bible.py Bibbia.pdf ~/Documents/NuovaRiveduta.json
+python3 -I tools/own_bible.py it_irb20.json ~/Documents/Riveduta2020.json
 ```
 
-Send the file to your iPhone, then tap **Aa** and **Importa una Bibbia** (Import a Bible). The text stays on that iPhone, out of iCloud and of its backups. Do not share the file.
+Send the file to your iPhone, then open **Indice**, your profile, **Versioni della Bibbia** (Bible versions), and tap **Importa una Bibbia** (Import a Bible). The text stays on that iPhone, out of iCloud and of its backups. Do not share the file.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 

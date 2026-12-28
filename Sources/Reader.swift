@@ -12,6 +12,10 @@ import Foundation
             if !version.books.contains(where: { $0.code == place.book }) { place = Self.canonical(place) }
         }
     }
+    /// Left out of the Aa menu. A mark or a bookmark can still open them.
+    var hidden: Set<Version> { didSet { defaults.set(hidden.map(\.rawValue), forKey: "hidden") } }
+    /// To choose from. The open one is always among them.
+    var versions: [Version] { Version.allCases.filter { $0 == version || $0.isAvailable && !hidden.contains($0) } }
     var size: Double { didSet { defaults.set(size, forKey: "size") } }
     var place: Place {
         didSet {
@@ -49,6 +53,7 @@ import Foundation
         // The reader's own Bible does not come back with a backup of the iPhone.
         let version = last.isAvailable ? last : .riveduta
         self.version = version
+        hidden = Set((defaults.stringArray(forKey: "hidden") ?? []).compactMap(Version.init))
         size = Self.sizes.contains(defaults.double(forKey: "size")) ? defaults.double(forKey: "size") : 18
         func saved<T: RawRepresentable<String>>(_ key: String, _ other: T) -> T { defaults.string(forKey: key).flatMap(T.init) ?? other }
         typeface = saved("typeface", .iowan)

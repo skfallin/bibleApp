@@ -26,13 +26,15 @@ struct IndexPanel: View {
         ZStack {
             index.opacity(showsProfile ? 0 : 1).accessibilityHidden(showsProfile)
             if showsProfile {
-                ProfilePanel(profile: profile, pen: pen) { place in
+                ProfilePanel(reader: reader, profile: profile, pen: pen) { place in
                     reader.place = place
                     close()
                 } back: { show(false) }
                     .transition(.opacity)
             }
         }
+        // A Bible that comes in or goes away in the profile may not have the added books.
+        .onChange(of: reader.version) { if !reader.version.parts.contains(part) { part = .old } }
     }
 
     private func show(_ profile: Bool) {
