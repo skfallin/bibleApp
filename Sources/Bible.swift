@@ -3,6 +3,12 @@ import Foundation
 nonisolated enum Version: String, Codable, CaseIterable, Sendable {
     // The raw value is the folder in Resources/Bible.
     case riveduta = "riv", diodati = "dio", libera = "fbl", nta = "nta", aperta = "otb"
+    /// Not in the app, see OwnBible.
+    case nuova = "nr"
+
+    /// Those that come with the app.
+    static let bundled = allCases.filter { $0 != .nuova }
+    var isAvailable: Bool { self != .nuova || FileManager.default.fileExists(atPath: OwnBible.folder.path) }
 
     var name: String {
         switch self {
@@ -11,6 +17,7 @@ nonisolated enum Version: String, Codable, CaseIterable, Sendable {
         case .libera: "Bibbia della libertà"
         case .nta: "Nuova Traduzione Aperta"
         case .aperta: "Bibbia Aperta"
+        case .nuova: "Nuova Riveduta"
         }
     }
     /// For the margin of the page.
@@ -21,6 +28,7 @@ nonisolated enum Version: String, Codable, CaseIterable, Sendable {
         case .libera: "Lib."
         case .nta: "NTA"
         case .aperta: "Ap."
+        case .nuova: "N. Riv."
         }
     }
     var year: String {
@@ -30,6 +38,7 @@ nonisolated enum Version: String, Codable, CaseIterable, Sendable {
         case .libera: "2026"
         case .nta: "2026"
         case .aperta: "2026"
+        case .nuova: "1994"
         }
     }
     var note: String? {

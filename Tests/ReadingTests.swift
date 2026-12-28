@@ -8,7 +8,7 @@ nonisolated private let metrics = PageMetrics(
     size: CGSize(width: 475.5, height: 669), spread: true, top: 54, bottom: 50, inner: 34, outer: 84)
 
 struct BibleTests {
-    @Test(arguments: Version.allCases) func everyBookIsComplete(_ version: Version) {
+    @Test(arguments: Version.bundled) func everyBookIsComplete(_ version: Version) {
         let left = ["LUK 17036", "ACT 8037", "ACT 15034", "ACT 24007", "ROM 16025", "ESG 4006", "ESG 9005", "ESG 9030"]
         var missing: [String] = []
         for book in version.books {

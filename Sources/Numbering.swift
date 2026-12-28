@@ -57,6 +57,7 @@ nonisolated enum Numbering {
             "REV": [12018: 12017], "3JO": [1015: 1014], "2CO": [13013: 13014],
         ],
         .aperta: ["3JO": [1015: 1014]],
+        .nuova: ["MAR": [9051: 9050]],
     ]
 
     /// Verses of the Riveduta that land on the verse of the other Bible, where the runs cannot say it.
@@ -66,6 +67,9 @@ nonisolated enum Numbering {
         ],
     ]
 
+    /// The Nuova Riveduta counts like the NTA, but for the end of Mark 9.
+    private static func like(_ version: Version) -> Version { version == .nuova ? .nta : version }
+
     /// Nil when the other Bible lacks the book.
     static func verse(_ verse: Int, book: String, from: Version, to: Version) -> Int? {
         guard to.books.contains(where: { $0.code == book }) else { return nil }
@@ -74,14 +78,14 @@ nonisolated enum Numbering {
     }
 
     private static func away(_ verse: Int, _ version: Version, _ book: String) -> Int {
-        if let there = back[version]?[book]?[verse] { return there }
-        let moves = runs[version]?[book] ?? []
+        if let there = back[like(version)]?[book]?[verse] { return there }
+        let moves = runs[like(version)]?[book] ?? []
         return moves.first { $0.first...$0.last ~= verse }.map { $0.to + verse - $0.first } ?? verse
     }
 
     private static func home(_ verse: Int, _ version: Version, _ book: String) -> Int {
-        if let whole = split[version]?[book]?[verse] { return whole }
-        let moves = runs[version]?[book] ?? []
+        if let whole = (split[version]?[book] ?? split[like(version)]?[book])?[verse] { return whole }
+        let moves = runs[like(version)]?[book] ?? []
         if let run = moves.first(where: { $0.to...($0.to + $0.last - $0.first) ~= verse }) { return run.first + verse - run.to }
         // The number belongs to a verse that moved: this one is the second half of the verse before.
         return moves.contains { $0.first...$0.last ~= verse } ? home(verse - 1, version, book) : verse

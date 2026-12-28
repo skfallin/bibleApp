@@ -15,7 +15,7 @@ final class Passage {
 
     static func of(_ mark: Mark, width: CGFloat, size: CGFloat) -> Passage {
         // Drawing more next to a mark changes it without changing its name.
-        let key = "\(mark.id) \(mark.shape) \(mark.date.timeIntervalSince1970) \(mark.start) \(mark.end) \(width) \(size) \(Look.now)" as NSString
+        let key = "\(mark.id) \(mark.shape) \(mark.date.timeIntervalSince1970) \(mark.start) \(mark.end) \(width) \(size) \(Look.now) \(mark.version.isAvailable)" as NSString
         if let passage = made.object(forKey: key) { return passage }
         let passage = Passage(mark, width: width, size: size)
         let pixels = passage.image.size.width * passage.image.size.height * passage.image.scale * passage.image.scale
@@ -23,7 +23,10 @@ final class Passage {
         return passage
     }
 
-    init(_ mark: Mark, width: CGFloat, size: CGFloat) {
+    init(_ whole: Mark, width: CGFloat, size: CGFloat) {
+        // Made on a Bible that is not on this iPhone: the same verses in the Riveduta.
+        let isElsewhere = !whole.version.isAvailable
+        let mark = isElsewhere ? whole.inTheRiveduta : whole
         // Loops and felt tip reach a little past the words.
         let edge = size * 0.5
         let look = Look.now
@@ -62,7 +65,7 @@ final class Passage {
             let characters = NSUnionRange(lines[first].characters, lines[last].characters)
             manager.drawGlyphs(forGlyphRange: manager.glyphRange(forCharacterRange: characters, actualCharacterRange: nil),
                                at: CGPoint(x: edge, y: edge))
-            MarkDrawing.paint(mark, words: words, width: width, on: look.paper)
+            MarkDrawing.paint(mark, words: words, width: width, echo: isElsewhere, on: look.paper)
             context.restoreGState()
             // Where the text goes on, the line fades.
             let ramp = CGGradient(colorsSpace: nil, colors: [UIColor(white: 0, alpha: 0.15).cgColor, UIColor.black.cgColor] as CFArray, locations: nil)!

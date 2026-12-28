@@ -31,7 +31,7 @@ import UIKit
     }
 
     @Test func everySealOpensItsPassageInEveryVersion() throws {
-        for version in Version.allCases {
+        for version in Version.bundled {
             for seal in Seal.all {
                 let book = try #require(version.books.first { $0.code == seal.place.book })
                 let chapter = seal.place.verse / 1000, verse = seal.place.verse % 1000

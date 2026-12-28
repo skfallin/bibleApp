@@ -45,7 +45,9 @@ import Foundation
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        let version = defaults.string(forKey: "version").flatMap(Version.init) ?? .riveduta
+        let last = defaults.string(forKey: "version").flatMap(Version.init) ?? .riveduta
+        // The reader's own Bible does not come back with a backup of the iPhone.
+        let version = last.isAvailable ? last : .riveduta
         self.version = version
         size = Self.sizes.contains(defaults.double(forKey: "size")) ? defaults.double(forKey: "size") : 18
         func saved<T: RawRepresentable<String>>(_ key: String, _ other: T) -> T { defaults.string(forKey: key).flatMap(T.init) ?? other }

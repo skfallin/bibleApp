@@ -182,6 +182,16 @@ python3 -I tools/testi.py ita1927_vpl.txt ita1885_vpl.txt itafb_vpl.txt
 python3 -I tools/aperte.py
 ```
 
+### Bring in your own Nuova Riveduta
+
+The Nuova Riveduta (1994) is under copyright, so it is not in the app or in this repository. If you own the laparola.net PDF, turn it into a file on your Mac (it needs `brew install poppler`):
+
+```sh
+python3 -I tools/nuova_riveduta.py Bibbia.pdf ~/Documents/NuovaRiveduta.json
+```
+
+Send the file to your iPhone, then tap **Aa** and **Importa una Bibbia** (Import a Bible). The text stays on that iPhone, out of iCloud and of its backups. Do not share the file.
+
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 

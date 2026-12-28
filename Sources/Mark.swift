@@ -66,6 +66,19 @@ nonisolated struct Mark: Codable, Identifiable, Equatable, Sendable {
         echo.strokes = []
         return echo
     }
+
+    /// For a mark made on a Bible that is not here. All of its verses, as in an echo.
+    var inTheRiveduta: Mark {
+        guard let first = Numbering.verse(start.verse, book: book, from: version, to: .riveduta),
+              let last = Numbering.verse(end.verse, book: book, from: version, to: .riveduta) else { return self }
+        var mark = self
+        mark.version = .riveduta
+        mark.start = Spot(verse: first, word: 0)
+        mark.end = Spot(verse: last, word: .max)
+        if isDrawn, shape != .highlight { mark.shape = .underline }
+        mark.strokes = []
+        return mark
+    }
 }
 
 nonisolated extension Int {
