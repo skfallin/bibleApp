@@ -23,6 +23,8 @@ import UIKit
         var profile: Person?
         /// CloudKit's own fields of each record, to tell whether someone else has written it since.
         var tags: [String: Data] = [:]
+        /// The versions of the Bible the app had when it last looked at every record. Optional, as above.
+        var versions: [String]?
 
         mutating func forget() {
             marks = [:]
@@ -32,6 +34,7 @@ import UIKit
     }
 
     nonisolated static let zone = CKRecordZone.ID(zoneName: "Bibbia")
+    private static let versions = Version.allCases.map(\.rawValue)
     nonisolated static let profileID = CKRecord.ID(recordName: "profile", zoneID: zone)
 
     @ObservationIgnored private let marks: Marks
@@ -89,7 +92,34 @@ import UIKit
         Task {
             try? await engine.fetchChanges()
             await confirm(engine)
+            await catchUp()
         }
+    }
+
+    /// iCloud hands out each record once, and an app without a version of the Bible leaves the marks made on it unread.
+    /// With a new version all the records are looked at again.
+    private func catchUp() async {
+        guard memory.versions != Self.versions, memory.account != nil, memory.isUnconfirmed != true,
+              memory.isSignedOut != true, !memory.isPaused else { return }
+        let asked = news, database = container.privateCloudDatabase
+        var records: [CKRecord] = [], token: CKServerChangeToken?, isMore = true
+        while isMore {
+            // Without all of them it is for the next time.
+            guard let page = try? await database.recordZoneChanges(inZoneWith: Self.zone, since: token),
+                  let found = try? page.modificationResultsByID.values.map({ try $0.get().record }) else { return }
+            records += found
+            token = page.changeToken
+            isMore = page.moreComing
+        }
+        guard let user = try? await container.userRecordID().recordName, user == memory.account, asked == news else { return }
+        catchUp(with: records)
+    }
+
+    /// Only what was never read: of the rest the engine may already know something newer.
+    func catchUp(with records: [CKRecord]) {
+        receive(records.filter { memory.tags[$0.recordID.recordName] == nil })
+        memory.versions = Self.versions
+        save()
     }
 
     /// Someone is looking at how the copy is doing: what is left goes now.

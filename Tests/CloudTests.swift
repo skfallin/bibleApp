@@ -246,6 +246,23 @@ struct CloudTests {
         #expect(phone.cloud.receive([bad]) == [bad.recordID] && phone.marks.all == [one])
     }
 
+    @Test func marksLeftUnreadComeBackWithANewVersionOfTheBible() throws {
+        let phone = Phone(), known = mark(3016, note: "Nuova"), missed = mark(3018)
+        func record(_ mark: Mark) throws -> CKRecord {
+            let record = CKRecord(recordType: "Mark", recordID: Cloud.id(mark.id))
+            record.encryptedValues["data"] = try JSONEncoder().encode(mark)
+            return record
+        }
+        phone.cloud.receive([try record(known)])
+        #expect(phone.cloud.memory.versions == nil)
+        var old = known
+        old.note = "Vecchia"
+        phone.cloud.catchUp(with: [try record(old), try record(missed)])
+        #expect(Set(phone.marks.all.map(\.id)) == [known.id, missed.id] && phone.marks.all.contains { $0.note == "Nuova" })
+        #expect(phone.cloud.pending.isEmpty)
+        #expect(Phone(phone.folder).cloud.memory.versions == Version.allCases.map(\.rawValue))
+    }
+
     @Test func notesChangedOnBothSidesAreBothKept() {
         let base = mark(3016, note: "Prima")
         var local = base, server = base
