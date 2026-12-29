@@ -58,6 +58,8 @@ final class BookView: MTKView {
     private var stop: Stop?
     /// Set by who shows the panel beside the book.
     var study: Study?
+    /// Opens the study on a verse, or closes it.
+    var onStudy: (Stop?) -> Void = { _ in }
     /// The verse open there, softly shaded.
     private var studied: Stop?
     private var isCut = false
@@ -139,8 +141,14 @@ final class BookView: MTKView {
         textures = [:]
         let asked = wasAsked
         self.metrics = metrics
-        openAnchor()
-        if !asked || anchor == firstPlace { focus = (middle, version) }
+        if let place = studiedPlace(in: version) {
+            (anchor, focus) = (place, (place, version))
+            openAnchor()
+            keepPlace()
+        } else {
+            openAnchor()
+            if !asked || anchor == firstPlace { focus = (middle, version) }
+        }
         #if DEBUG
         applyDebugPose()
         #endif
@@ -158,7 +166,8 @@ final class BookView: MTKView {
             dissolve()
         }
         show(marks: visibleMarks)
-        if stop != reader.stop || studied != studying { showStop() }
+        if studied != nil, study?.shown == nil, turn == nil { fade { self.showStop() } }
+        else if stop != reader.stop || studied != study?.shown { showStop() }
         makeRoom()
         if closeness != reader.zoom {
             closeness = reader.zoom
@@ -192,6 +201,7 @@ final class BookView: MTKView {
                 focus = (place, version)
                 if reader.place != place { reader.place = place }
             } else {
+                if let place = studiedPlace(in: version) { focus = (place, version) }
                 anchor = focus(in: version)
             }
             fade {
@@ -253,6 +263,12 @@ final class BookView: MTKView {
             place.verse = Numbering.verse(place.verse, book: place.book, from: focus.version, to: version) ?? place.verse
         }
         return place
+    }
+
+    /// Whatever changes around it, the verse being studied stays in sight.
+    private func studiedPlace(in version: Version) -> Place? {
+        guard let shown = study?.shown, version.books.contains(where: { $0.code == shown.book }) else { return nil }
+        return shown.verse(in: version).map { Place(book: shown.book, verse: $0) }
     }
 
     /// The book was opened on a verse, and no page has been turned since.
@@ -458,13 +474,11 @@ final class BookView: MTKView {
                 return true
             }
         }
-        if let study, study.isOpen {
-            accessibilityCustomActions? += verses.map { verse in
-                UIAccessibilityCustomAction(name: "Studia \(verse.reference(to: verse))") { [weak self] _ in
-                    guard let self else { return false }
-                    study.study(verse, of: code, in: version)
-                    return true
-                }
+        accessibilityCustomActions? += verses.map { verse in
+            UIAccessibilityCustomAction(name: "Studia \(verse.reference(to: verse))") { [weak self] _ in
+                guard let self else { return false }
+                onStudy(Stop(version: version, book: code, verse: verse))
+                return true
             }
         }
         let ribbon = stopped.flatMap { begun.contains($0) ? ["Sei arrivato a \($0.reference(to: $0))"] : nil } ?? []
@@ -502,11 +516,9 @@ final class BookView: MTKView {
         setNeedsDisplay()
     }
 
-    private var studying: Stop? { study.flatMap { $0.isOpen ? $0.verse : nil } }
-
     private func showStop() {
         stop = reader.stop
-        studied = studying
+        studied = study?.shown
         tellMarks()
         textures = [:]
         for id in sharp.keys { sharp[id] = render(id, scale: contentScaleFactor * 2) }
@@ -949,9 +961,16 @@ extension BookView: UIEditMenuInteractionDelegate {
                              suggestedActions: [UIMenuElement]) -> UIMenu? {
         guard let held else { return nil }
         let here = stop?.book == held.book && stop?.verse(in: held.version) == held.verse
-        return UIMenu(children: [UIAction(
-            title: here ? "Togli il segno" : "Segna qui", image: UIImage(systemName: here ? "bookmark.slash" : "bookmark")
-        ) { [reader] _ in reader.stop = here ? nil : held }])
+        let open = study.flatMap { $0.isOpen ? $0.verse : nil }
+        let isStudied = open?.book == held.book && open?.verse(in: held.version) == held.verse
+        return UIMenu(children: [
+            UIAction(
+                title: here ? "Togli il segno" : "Segna qui", image: UIImage(systemName: here ? "bookmark.slash" : "bookmark")
+            ) { [reader] _ in reader.stop = here ? nil : held },
+            UIAction(
+                title: isStudied ? "Chiudi lo studio" : "Studia", image: UIImage(systemName: isStudied ? "xmark" : "text.magnifyingglass")
+            ) { [weak self] _ in self?.onStudy(isStudied ? nil : held) }
+        ])
     }
 
     func editMenuInteraction(_ interaction: UIEditMenuInteraction, targetRectFor configuration: UIEditMenuConfiguration) -> CGRect {

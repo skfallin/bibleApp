@@ -110,6 +110,34 @@ struct ComfortTests {
         #expect(view.page == page)
     }
 
+    /// The page shrinks for the study, changes version and grows back around the same verse.
+    @Test func theStudiedVerseStaysInSight() async throws {
+        let reader = reader("PSA", 51001), study = Study()
+        let view = book(reader)
+        view.study = study
+        view.onStudy = { if let stop = $0 { study.open(stop) } else { study.close() } }
+        let last = try #require(reader.visible?.upperBound)
+        let action = try #require(view.accessibilityCustomActions?.last { $0.name.hasPrefix("Studia") })
+        _ = action.actionHandler?(action)
+        let stop = try #require(study.shown)
+        #expect(stop.verse(in: .riveduta) == last)
+        func isInSight() -> Bool {
+            stop.verse(in: reader.version).map { reader.place.book == "PSA" && reader.visible?.contains($0) == true } ?? false
+        }
+        view.frame.size.height = 360
+        view.layoutIfNeeded()
+        #expect(isInSight())
+        for version in [Version.diodati, .riveduta] {
+            reader.version = version
+            try await follow(view)
+            #expect(isInSight())
+        }
+        study.close()
+        view.frame.size.height = 720
+        view.layoutIfNeeded()
+        #expect(isInSight() && study.shown == stop)
+    }
+
     /// Through VoiceOver, the same choice the tag offers.
     @Test func theStopLeadsBackInEveryVersion() throws {
         let reader = reader("JOH", 3016)

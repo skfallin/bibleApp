@@ -161,6 +161,15 @@ nonisolated enum MarkDrawing {
     static func smooth(_ points: [CGPoint]) -> UIBezierPath {
         let path = UIBezierPath()
         guard let first = points.first, let last = points.last else { return path }
+        // A nib set down leaves more ink than one passing by: the dot of a question mark has to be seen.
+        if points.allSatisfy({ abs($0.x - first.x) < 2 && abs($0.y - first.y) < 2 }) {
+            // Two short lines, not a ring: the eraser would miss the middle of a ring.
+            for (x, y) in [(0.7, 0), (0, 0.7)] {
+                path.move(to: CGPoint(x: last.x - x, y: last.y - y))
+                path.addLine(to: CGPoint(x: last.x + x, y: last.y + y))
+            }
+            return path
+        }
         path.move(to: first)
         for (a, b) in zip(points, points.dropFirst()) {
             path.addQuadCurve(to: CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2), controlPoint: a)

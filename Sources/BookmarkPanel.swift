@@ -1,4 +1,5 @@
 import SwiftUI
+import UserNotifications
 
 extension Marks {
     /// The saved pages that begin on the open ones.
@@ -20,11 +21,16 @@ struct BookmarkPanel: View {
     let close: () -> Void
     /// The passage to bring into view.
     @State private var sought: Mark.ID?
+    /// When each passage comes back with a notice.
+    @State private var returns: [Mark.ID: Date] = [:]
+    @State private var isRefused = false
     @FocusState private var writing: Mark.ID?
     @AccessibilityFocusState private var spoken: Spoken?
     @ScaledMetric(relativeTo: .body) private var size: CGFloat = 16
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var type
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.openURL) private var openURL
 
     private enum Spoken { case title, undo }
 
@@ -65,6 +71,13 @@ struct BookmarkPanel: View {
             try? await Task.sleep(for: .milliseconds(400))
             spoken = .title
         }
+        .task(id: phase) { returns = await Reminders.passages }
+        .alert("Le notifiche sono spente", isPresented: $isRefused) {
+            Button("Apri Impostazioni") {
+                if let url = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(url) }
+            }
+            Button("Annulla", role: .cancel) {}
+        } message: { Text("Per ricordarti un passo, l’app deve poterti mandare notifiche.") }
         .animation(motion, value: writing == nil)
         .animation(motion, value: marks.removals > 0)
         // Rows closing up are movement too.
@@ -279,7 +292,7 @@ struct BookmarkPanel: View {
                             VStack(alignment: .leading, spacing: 0) { title(mark, elsewhere) }
                         }
                     }
-                    .padding(.trailing, 44)
+                    .padding(.trailing, 88)
                     .frame(minHeight: 44)
                     Image(uiImage: passage.image)
                         // The image has a margin for what sticks out of the words.
@@ -292,15 +305,18 @@ struct BookmarkPanel: View {
             .accessibilityLabel([ "\(book.singular) \(mark.verses)", elsewhere, mark.kind, passage.text].compactMap { $0 }.joined(separator: ". "))
             .accessibilityHint("Apre il passo")
             .overlay(alignment: .topTrailing) {
-                Button { remove([mark]) } label: {
-                    Image(systemName: "trash")
-                        .font(.system(size: 15))
-                        .foregroundStyle(Color(BookText.ink).opacity(0.6))
-                        .frame(width: 44, height: 44)
-                        .contentShape(.rect)
+                HStack(spacing: 0) {
+                    clock(mark, "\(book.singular) \(mark.verses)", passage.text)
+                    Button { remove([mark]) } label: {
+                        Image(systemName: "trash")
+                            .font(.system(size: 15))
+                            .foregroundStyle(Color(BookText.ink).opacity(0.6))
+                            .frame(width: 44, height: 44)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(PressedRow())
+                    .accessibilityLabel("Togli \(book.singular) \(mark.verses), \(mark.kind)")
                 }
-                .buttonStyle(PressedRow())
-                .accessibilityLabel("Togli \(book.singular) \(mark.verses), \(mark.kind)")
                 .padding(.trailing, -13)
             }
             NoteField(mark: mark, name: "\(book.singular) \(mark.verses)", writing: $writing) { marks.write($0, on: mark.id) }
@@ -308,6 +324,45 @@ struct BookmarkPanel: View {
         .padding(.horizontal, 20)
         .padding(.top, 4)
         .padding(.bottom, 10)
+    }
+
+    /// Asks when to be sent back to the passage.
+    private func clock(_ mark: Mark, _ name: String, _ text: String) -> some View {
+        let date = returns[mark.id].flatMap { $0 > .now ? $0 : nil }
+        let when = date?.formatted(Date.FormatStyle(locale: Locale(identifier: "it_IT")).weekday(.wide).day().month(.wide).hour().minute())
+        return Menu {
+            Section(when.map { "Ti avviso \($0)" } ?? "Ricordami di tornare qui") {
+                ForEach(Reminders.Wait.allCases, id: \.self) { wait in
+                    Button(wait.rawValue) { remind(mark, name, text, wait) }
+                }
+            }
+            if date != nil {
+                Button("Togli il promemoria", systemImage: "bell.slash", role: .destructive) {
+                    Reminders.forget(mark.id)
+                    returns[mark.id] = nil
+                }
+            }
+        } label: {
+            Image(systemName: date == nil ? "clock" : "clock.fill")
+                .font(.system(size: 15))
+                .foregroundStyle(date == nil ? Color(BookText.ink).opacity(0.6) : Color(BookText.accent))
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
+        }
+        .menuOrder(.fixed)
+        .accessibilityLabel("Ricordami \(name)")
+        .accessibilityValue(when ?? "")
+    }
+
+    private func remind(_ mark: Mark, _ name: String, _ text: String, _ wait: Reminders.Wait) {
+        Task {
+            guard await Reminders.ask() else { return isRefused = true }
+            let date = wait.date(from: .now)
+            guard let request = try? Reminders.request(for: mark, called: name, text: text, at: date),
+                  (try? await UNUserNotificationCenter.current().add(request)) != nil else { return }
+            returns[mark.id] = date
+            AccessibilityNotification.Announcement("Promemoria: \(wait.rawValue)").post()
+        }
     }
 
     @ViewBuilder private func title(_ mark: Mark, _ elsewhere: String?) -> some View {

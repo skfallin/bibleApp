@@ -8,6 +8,7 @@ struct StudyView: View {
     let reader: Reader
     let study: Study
     let margins: EdgeInsets
+    let close: () -> Void
     @State private var verseHeight: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -37,6 +38,7 @@ struct StudyView: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .task(id: study.verse.book) { await study.load() }
         .accessibilityElement(children: .contain)
+        .accessibilityAction(.escape, close)
     }
 
     private var header: some View {
@@ -49,6 +51,17 @@ struct StudyView: View {
             Spacer(minLength: 8)
             StepButton("chevron.left", "Versetto precedente") { study.step(-1, reader: reader) }.disabled(!study.canStep(-1))
             StepButton("chevron.right", "Versetto successivo") { study.step(1, reader: reader) }.disabled(!study.canStep(1))
+            // A word and not a cross, which closes the card of a word.
+            Button(action: close) {
+                Text("Fine")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(Color(BookText.accent))
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 44)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Chiudi lo studio")
         }
         .frame(minHeight: 44)
     }

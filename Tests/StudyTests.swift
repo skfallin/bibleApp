@@ -41,8 +41,7 @@ struct StudyTests {
         let reader = Reader(defaults: UserDefaults(suiteName: "study-\(UUID())")!), study = Study()
         reader.place = Place(book: "JOH", verse: 1001)
         reader.visible = 1001...1010
-        study.open(reader)
-        study.study(1005, of: "JOH", in: .riveduta)
+        study.open(Stop(version: .riveduta, book: "JOH", verse: 1005))
         await study.load()
         study.pick(2)
         study.follow(reader)
@@ -64,9 +63,30 @@ struct StudyTests {
         #expect(!study.isCut)
     }
 
+    @MainActor @Test func theVerseStaysShadedForAWhileAfterTheStudy() async throws {
+        let reader = Reader(defaults: UserDefaults(suiteName: "study-\(UUID())")!), study = Study()
+        let stop = Stop(version: .riveduta, book: "JOH", verse: 1005)
+        reader.place = Place(book: "JOH", verse: 1001)
+        reader.visible = 1001...1010
+        study.open(stop)
+        study.close(lingering: .milliseconds(50))
+        #expect(!study.isOpen && study.shown == stop)
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(study.shown == nil)
+        // Turning the page is reading on.
+        study.open(stop)
+        study.close()
+        study.follow(reader)
+        #expect(study.shown == stop)
+        reader.place = Place(book: "JOH", verse: 1011)
+        reader.visible = 1011...1018
+        study.follow(reader)
+        #expect(study.shown == nil && study.verse == stop)
+    }
+
     @MainActor @Test func anotherVerseOpensOnTheSameWord() async throws {
         let reader = Reader(defaults: UserDefaults(suiteName: "study-\(UUID())")!), study = Study()
-        study.open(reader)
+        study.open(Stop(version: .riveduta, book: "JOH", verse: 1001))
         await study.load()
         let greek = try #require(study.lexicon), word = try #require(greek.strong.firstIndex(of: "G2638"))
         let use = try #require(await Use.all(greek.verses[word], in: .riveduta).first { $0.book != "JOH" })

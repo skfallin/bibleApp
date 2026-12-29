@@ -1,4 +1,5 @@
 import SwiftUI
+import UserNotifications
 
 @main
 struct BibbiaApp: App {
@@ -7,6 +8,7 @@ struct BibbiaApp: App {
     @State private var pen = Pen()
     @State private var profile: Profile
     @State private var cloud: Cloud
+    @State private var notices: Notices
     @Environment(\.scenePhase) private var phase
 
     init() {
@@ -19,16 +21,27 @@ struct BibbiaApp: App {
         _marks = State(initialValue: marks)
         _profile = State(initialValue: profile)
         _cloud = State(initialValue: cloud)
+        let notices = Notices()
+        _notices = State(initialValue: notices)
+        // Before the app is up, or the notice that opened it goes unheard.
+        UNUserNotificationCenter.current().delegate = notices
         // Here and not with the first page: iOS can open the app unseen, to hand it what another device did.
         cloud.start()
     }
 
     var body: some Scene {
         WindowGroup {
-            ReadingView(reader: reader, marks: marks, pen: pen, profile: profile)
+            ReadingView(reader: reader, marks: marks, pen: pen, profile: profile, notices: notices)
                 .preferredColorScheme(reader.appearance == .system ? nil : reader.appearance == .dark ? .dark : .light)
                 .onChange(of: phase, initial: true) {
-                    if phase == .background { cloud.leave() }
+                    if phase == .background {
+                        cloud.leave()
+                        // Not as soon as a mark is taken out: it can still be put back.
+                        if marks.isLoaded {
+                            let ids = Set(marks.all.map(\.id))
+                            Task { await Reminders.keep(ids) }
+                        }
+                    }
                     guard phase == .active else { return }
                     marks.retry()
                     profile.retry()
@@ -48,6 +61,7 @@ private struct ReadingView: View {
     let marks: Marks
     let pen: Pen
     let profile: Profile
+    let notices: Notices
     @State private var book = BookRef()
     @State private var study = Study()
     @State private var panel: Panel?
@@ -70,7 +84,7 @@ private struct ReadingView: View {
                 // Beside the page when the screen is wide, under it when it is tall.
                 let beside = size.width > size.height
                 let half = BookView.half(of: size)
-                Pages(reader: reader, marks: marks, pen: pen, study: study, ref: book, covered: panel != nil || !isReady)
+                Pages(reader: reader, marks: marks, pen: pen, study: study, ref: book, covered: panel != nil || !isReady) { study($0) }
                     .accessibilityHidden(panel != nil || !isReady)
                     .frame(width: study.isCut ? half.width : size.width, height: study.isCut ? half.height : size.height)
                     // The page changes at once, and the panel slides over what it leaves.
@@ -81,7 +95,7 @@ private struct ReadingView: View {
                 if study.isOpen {
                     let side = column ? max(safe.leading, safe.trailing, BookView.column) : 26
                     StudyView(reader: reader, study: study, margins: EdgeInsets(
-                        top: beside ? max(safe.top, 24) : 4, leading: beside ? 34 : side, bottom: column ? 24 : max(safe.bottom, 12) + 64, trailing: side))
+                        top: beside ? max(safe.top, 24) : 4, leading: beside ? 34 : side, bottom: column ? 24 : max(safe.bottom, 12) + 64, trailing: side)) { study(nil) }
                         .frame(width: half.width, height: half.height)
                         .overlay(alignment: beside ? .leading : .top) { crease(beside: beside) }
                         .frame(width: size.width, height: size.height, alignment: .bottomTrailing)
@@ -108,13 +122,6 @@ private struct ReadingView: View {
                         .padding(.trailing, column ? 26 : 20)
                         .padding(.bottom, split ? 12 : max(isKeyboard(safe.bottom) ? 0 : safe.bottom, column ? 24 : 12))
                         .transition(.opacity)
-                    // Two fit above the camera and two below it. The other side of the phone is free.
-                    if split {
-                        studyButton
-                            .padding(.leading, 26)
-                            .padding(.bottom, 12)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                    }
                 }
                 if pen.isOn, panel == nil { penBar(in: size, column: column, bottom: safe.bottom) }
             }
@@ -137,6 +144,13 @@ private struct ReadingView: View {
             marks.forgetPast()
             // The pen needs the whole page.
             if pen.isOn { withAnimation(sliding) { study.close() } }
+        }
+        .onChange(of: notices.mark, initial: true) {
+            guard let mark = notices.mark else { return }
+            notices.mark = nil
+            // As it is now, if it was drawn on since.
+            reader.open(marks.all.first { $0.id == mark.id } ?? mark)
+            study(nil)
         }
         .onChange(of: reader.visible) { study.follow(reader) }
         .onChange(of: reader.place.book) { study.follow(reader) }
@@ -205,23 +219,16 @@ private struct ReadingView: View {
                 .accessibilityAddTraits(pen.isOn ? .isSelected : [])
                 .accessibilityShowsLargeContentViewer { Image(systemName: "pencil.tip"); Text("Penna") }
             button(.index, "Indice") { Image(systemName: "list.bullet").font(.system(size: 17, weight: .semibold)) }
-            if !split { studyButton }
         }
     }
 
-    private var studyButton: some View {
-        Button {
-            withAnimation(sliding) {
-                panel = nil
-                pen.isOn = false
-                if study.isOpen { study.close() } else { study.open(reader) }
-            }
-        } label: { Image(systemName: "sidebar.trailing").font(.system(size: 17, weight: .semibold)) }
-            .buttonStyle(RoundButton(selected: study.isOpen))
-            .accessibilityLabel("Studio")
-            .accessibilityHint("Mostra le parole originali del versetto")
-            .accessibilityAddTraits(study.isOpen ? .isSelected : [])
-            .accessibilityShowsLargeContentViewer { Image(systemName: "sidebar.trailing"); Text("Studio") }
+    /// On a verse held on the page, or away.
+    private func study(_ stop: Stop?) {
+        withAnimation(sliding) {
+            panel = nil
+            pen.isOn = false
+            if let stop { study.open(stop) } else { study.close() }
+        }
     }
 
     /// A tap for the version, changed while reading. How the page looks is chosen once, so it takes a hold.
@@ -393,9 +400,9 @@ nonisolated func clockEnd(_ covered: [CGRect], in size: CGSize) -> CGFloat {
     covered.filter { $0.maxX > size.width - 70 && $0.minY < size.height / 2 }.map(\.maxY).max() ?? 0
 }
 
-/// A phone on its side has the camera halfway down the margin: two buttons go above it, two below and the study on the other side.
+/// A phone on its side has the camera halfway down the margin: the four buttons go two above it and two below.
 nonisolated func buttonsFit(under clock: CGFloat, in height: CGFloat) -> Bool {
-    max(clock, 24) + 5 * 44 + 4 * 12 + 24 <= height
+    max(clock, 24) + 4 * 44 + 3 * 12 + 24 <= height
 }
 
 private struct Pages: UIViewRepresentable {
@@ -405,6 +412,7 @@ private struct Pages: UIViewRepresentable {
     let study: Study
     let ref: BookRef
     let covered: Bool
+    let onStudy: (Stop?) -> Void
 
     func makeUIView(context: Context) -> BookView {
         let view = BookView(reader: reader, marks: marks, pen: pen)
@@ -415,9 +423,10 @@ private struct Pages: UIViewRepresentable {
 
     func updateUIView(_ view: BookView, context: Context) {
         // Reading them here is what makes SwiftUI call back when they change.
-        _ = (reader.version, reader.size, reader.place, reader.look, reader.zoom, reader.stop, marks.all, study.isOpen, study.verse)
+        _ = (reader.version, reader.size, reader.place, reader.look, reader.zoom, reader.stop, marks.all, study.isOpen, study.shown)
         // Under a card VoiceOver keeps to the card and the buttons, which also close it.
         view.isAccessibilityElement = !covered
+        view.onStudy = onStudy
         view.follow()
     }
 }

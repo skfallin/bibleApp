@@ -6,6 +6,8 @@ import SwiftUI
     private(set) var isOpen = false
     /// The page is ready for its half of the screen. Until then the panel lies over the whole page.
     private(set) var isCut = false
+    /// Just closed: for a few seconds the page still shows where the verse is, to read on from there.
+    private(set) var isLingering = false
     private(set) var verse = Stop(version: .riveduta, book: "JOH", verse: 1001)
     /// Its position in the verse.
     private(set) var word: Int?
@@ -16,25 +18,42 @@ import SwiftUI
     var title: CGFloat = 0
     /// A word to pick as soon as its book is read.
     @ObservationIgnored private var sought: Int?
+    @ObservationIgnored private var lingering: Task<Void, Never>?
 
-    func open(_ reader: Reader) {
+    /// The verse to shade on the page.
+    var shown: Stop? { isOpen || isLingering ? verse : nil }
+
+    func open(_ stop: Stop) {
+        dim()
         isOpen = true
-        follow(reader, asked: true)
+        study(stop.verse, of: stop.book, in: stop.version)
     }
 
     func cut() { isCut = isOpen }
 
-    func close() {
+    func close(lingering time: Duration = .seconds(4)) {
+        guard isOpen else { return }
         isOpen = false
         isCut = false
         spot = nil
+        isLingering = true
+        lingering = Task {
+            try? await Task.sleep(for: time)
+            if !Task.isCancelled { isLingering = false }
+        }
+    }
+
+    private func dim() {
+        lingering?.cancel()
+        isLingering = false
     }
 
     /// Goes with the pages when they leave the verse behind. After a choice in the index it goes there in any case.
     func follow(_ reader: Reader, asked: Bool = false) {
-        guard isOpen else { return }
+        guard shown != nil else { return }
         let place = reader.place, visible = reader.visible ?? place.verse...place.verse
         if !asked, verse.book == place.book, let here = verse.verse(in: reader.version), here == place.verse || visible.contains(here) { return }
+        guard isOpen else { return dim() }
         // A page may begin in the middle of a verse, or with the title of the book.
         let carried = place.verse == 0 || place.offset > 0 && visible.lowerBound > place.verse
         study(max(carried ? visible.lowerBound : place.verse, 1001), of: place.book, in: reader.version)

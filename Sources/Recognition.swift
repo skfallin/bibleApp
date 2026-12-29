@@ -7,9 +7,10 @@ nonisolated enum Recognition {
     /// Points and words share the page's coordinates. Nil when there is nothing to mark.
     static func mark(
         _ stroke: [CGPoint], tool: Tool, ink: Ink, words: [Word], version: Version, book: String) -> Mark? {
-        guard stroke.count > 1, let first = words.first else { return nil }
+        guard !stroke.isEmpty, let first = words.first else { return nil }
         let box = bounds(stroke)
-        guard max(box.width, box.height) > 6 else { return nil }
+        // A touch of the pen is a dot, as under a question mark; the felt tip needs words to run over.
+        guard tool == .pen || max(box.width, box.height) > 6 else { return nil }
 
         func mark(_ shape: Mark.Shape, _ start: Spot, _ end: Spot, _ strokes: [[CGPoint]] = []) -> Mark {
             Mark(version: version, book: book, start: min(start, end), end: max(start, end), shape: shape, ink: ink, strokes: strokes)

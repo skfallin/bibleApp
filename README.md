@@ -156,20 +156,19 @@ xcodebuild test -scheme Bibbia -destination 'platform=iOS Simulator,name=iPhone 
 <!-- USAGE EXAMPLES -->
 ## Usage
 
-Five round buttons sit beside the page on an open Duo and below it on an upright iPhone.
+Four round buttons sit beside the page on an open Duo and below it on an upright iPhone.
 
 | Button | What it does |
 | --- | --- |
-| **Segnalibro** (Bookmark) | Goes back to your place, and keeps bookmarks and their notes |
+| **Segnalibro** (Bookmark) | Goes back to your place, and keeps bookmarks and their notes. The clock beside each one sends a notification to bring you back to it, from ten minutes to a month later |
 | **Versione** (Version, shown as **Aa**) | Tap to change version. Hold to change typeface, size, spacing, paper and zoom |
 | **Penna** (Pen) | Opens the pen, the highlighter and the eraser |
 | **Indice** (Index) | Opens the books and chapters, and your profile |
-| **Studio** (Study) | Splits the screen: the Bible on one half, the Greek or Hebrew words of a verse on the other |
 
 * **Turn the page:** drag across it.
 * **Zoom:** pinch. Double tap to go back to the full page.
 * **Mark where you stopped:** hold a verse and choose **Segna qui** (Mark here).
-* **Study a verse:** with **Studio** open, tap the verse. Tap one of its words for its meaning in Italian and the other verses where it occurs.
+* **Study a verse:** hold it and choose **Studia** (Study). The screen splits: the Bible on one half, the Greek or Hebrew words of the verse on the other. Tap a word for its meaning in Italian and the other verses where it occurs. Change version with **Aa** and the verse stays shaded; tap another verse to study that one. **Fine** (Done) closes the study, and the verse stays shaded for a few seconds.
 
 ### Rebuild the Bible texts
 
@@ -185,7 +184,7 @@ python3 -I tools/testi.py ita1927_vpl.txt ita1885_vpl.txt itafb_vpl.txt
 python3 -I tools/aperte.py
 ```
 
-The Greek and Hebrew words of **Studio** are in `Resources/Study`, and their Italian meanings in `tools/studio.tsv`. To correct a meaning, edit that file, download the sources named at the top of `tools/studio.py` into a folder, and run:
+The Greek and Hebrew words of the study are in `Resources/Study`, and their Italian meanings in `tools/studio.tsv`. To correct a meaning, edit that file, download the sources named at the top of `tools/studio.py` into a folder, and run:
 
 ```sh
 python3 -I tools/studio.py FOLDER

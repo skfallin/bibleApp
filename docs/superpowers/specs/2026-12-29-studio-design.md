@@ -10,7 +10,8 @@ Capire che cosa dice un versetto nella lingua in cui è stato scritto, senza con
 
 ## Obiettivi
 
-- Un quinto pulsante, a lato, divide lo schermo: metà Bibbia, metà studio.
+- Tenendo premuto un versetto, «Studia» compare accanto a «Segna qui» e divide lo schermo: metà Bibbia, metà studio.
+- Il versetto resta evidenziato anche cambiando versione, e per 4 secondi dopo la chiusura con «Fine».
 - Si tocca un versetto e se ne vedono le parole: scrittura originale, pronuncia, significato in italiano.
 - Si tocca una parola e si leggono i suoi significati, la sua forma e gli altri versetti in cui compare; da lì ci si va.
 - Vale per l'Antico e per il Nuovo Testamento, senza internet.
