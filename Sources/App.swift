@@ -49,6 +49,7 @@ private struct ReadingView: View {
     let pen: Pen
     let profile: Profile
     @State private var book = BookRef()
+    @State private var study = Study()
     @State private var panel: Panel?
     /// Where the clock's column ends. It grows when a timer or another activity joins the clock.
     @State private var clockBottom: CGFloat = 0
@@ -66,8 +67,28 @@ private struct ReadingView: View {
             let top = column && BookView.isSpread(size)
             let split = top && !buttonsFit(under: clockBottom, in: size.height)
             ZStack(alignment: top ? .topTrailing : .bottomTrailing) {
-                Pages(reader: reader, marks: marks, pen: pen, ref: book, covered: panel != nil || !isReady)
+                // Beside the page when the screen is wide, under it when it is tall.
+                let beside = size.width > size.height
+                let half = BookView.half(of: size)
+                Pages(reader: reader, marks: marks, pen: pen, study: study, ref: book, covered: panel != nil || !isReady)
                     .accessibilityHidden(panel != nil || !isReady)
+                    .frame(width: study.isCut ? half.width : size.width, height: study.isCut ? half.height : size.height)
+                    // The page changes at once, and the panel slides over what it leaves.
+                    .animation(nil, value: study.isCut)
+                    .frame(width: size.width, height: size.height, alignment: .topLeading)
+                    // A view on its way out loses its place in the stack: the panel would leave behind the page, unseen.
+                    .zIndex(-1)
+                if study.isOpen {
+                    let side = column ? max(safe.leading, safe.trailing, BookView.column) : 26
+                    StudyView(reader: reader, study: study, margins: EdgeInsets(
+                        top: beside ? max(safe.top, 24) : 4, leading: beside ? 34 : side, bottom: column ? 24 : max(safe.bottom, 12) + 64, trailing: side))
+                        .frame(width: half.width, height: half.height)
+                        .overlay(alignment: beside ? .leading : .top) { crease(beside: beside) }
+                        .frame(width: size.width, height: size.height, alignment: .bottomTrailing)
+                        .accessibilityHidden(panel != nil)
+                        .transition(reduceMotion ? .opacity : .move(edge: beside ? .trailing : .bottom))
+                }
+                if beside, let spot = study.spot { thread(from: spot, to: CGPoint(x: half.width + 24, y: study.title)) }
                 Color(BookText.shade).opacity(panel == nil ? 0 : reader.paper.isDark ? 0.4 : 0.12)
                     .onTapGesture {
                         // The first tap only puts the keyboard away.
@@ -87,6 +108,13 @@ private struct ReadingView: View {
                         .padding(.trailing, column ? 26 : 20)
                         .padding(.bottom, split ? 12 : max(isKeyboard(safe.bottom) ? 0 : safe.bottom, column ? 24 : 12))
                         .transition(.opacity)
+                    // Two fit above the camera and two below it. The other side of the phone is free.
+                    if split {
+                        studyButton
+                            .padding(.leading, 26)
+                            .padding(.bottom, 12)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                    }
                 }
                 if pen.isOn, panel == nil { penBar(in: size, column: column, bottom: safe.bottom) }
             }
@@ -104,14 +132,23 @@ private struct ReadingView: View {
         .modifier(Appointments(reader: reader, profile: profile, isOpen: isReady && panel == nil))
         .onChange(of: scheme, initial: true) { if reader.appearance == .system { reader.systemIsDark = scheme == .dark } }
         .onChange(of: reader.look) { Look.now = reader.look }
-        // What was drawn last time is no longer a slip to take back.
-        .onChange(of: pen.isOn) { marks.forgetPast() }
+        .onChange(of: pen.isOn) {
+            // What was drawn last time is no longer a slip to take back.
+            marks.forgetPast()
+            // The pen needs the whole page.
+            if pen.isOn { withAnimation(sliding) { study.close() } }
+        }
+        .onChange(of: reader.visible) { study.follow(reader) }
+        .onChange(of: reader.place.book) { study.follow(reader) }
         .animation(motion, value: pen.isOn)
     }
 
     private var isReady: Bool { profile.person.isReady }
 
     private var motion: Animation { reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.3, bounce: 0) }
+
+    /// Half of the screen goes a long way: a spring would leave with a jerk.
+    private var sliding: Animation { reduceMotion ? motion : .easeInOut(duration: 0.5) }
 
     private func penBar(in size: CGSize, column: Bool, bottom: CGFloat) -> some View {
         // Under the right page when there are two: the hinge is no place for a button.
@@ -122,6 +159,32 @@ private struct ReadingView: View {
             .padding(.bottom, max(bottom, 12) - (column ? 14 : 0))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             .transition(growing(from: .bottomTrailing))
+    }
+
+    /// The study lies on a page of its own.
+    private func crease(beside: Bool) -> some View {
+        LinearGradient(colors: [Color(BookText.shade).opacity(0.16), .clear], startPoint: beside ? .leading : .top, endPoint: beside ? .trailing : .bottom)
+            .frame(width: beside ? 18 : nil, height: beside ? nil : 8)
+            .allowsHitTesting(false)
+    }
+
+    /// Joins the verse on the page to its name in the study.
+    private func thread(from start: CGPoint, to end: CGPoint) -> some View {
+        Canvas { context, _ in
+            let accent = GraphicsContext.Shading.color(Color(BookText.accent))
+            var line = Path()
+            let bend = end.x - 24 - 11
+            line.move(to: start)
+            line.addArc(tangent1End: CGPoint(x: bend, y: start.y), tangent2End: CGPoint(x: bend, y: end.y), radius: min(8, abs(end.y - start.y) / 2))
+            line.addArc(tangent1End: CGPoint(x: bend, y: end.y), tangent2End: end, radius: min(8, abs(end.y - start.y) / 2))
+            line.addLine(to: end)
+            context.stroke(line, with: accent, lineWidth: 1)
+            for dot in [start, end] { context.fill(Path(ellipseIn: CGRect(x: dot.x - 3, y: dot.y - 3, width: 6, height: 6)), with: accent) }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        // It waits for the panel to be in its place, and leaves before it.
+        .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.4)), removal: .opacity.animation(.easeOut(duration: 0.1))))
     }
 
     private func buttons(column: Bool, split: Bool) -> some View {
@@ -142,7 +205,23 @@ private struct ReadingView: View {
                 .accessibilityAddTraits(pen.isOn ? .isSelected : [])
                 .accessibilityShowsLargeContentViewer { Image(systemName: "pencil.tip"); Text("Penna") }
             button(.index, "Indice") { Image(systemName: "list.bullet").font(.system(size: 17, weight: .semibold)) }
+            if !split { studyButton }
         }
+    }
+
+    private var studyButton: some View {
+        Button {
+            withAnimation(sliding) {
+                panel = nil
+                pen.isOn = false
+                if study.isOpen { study.close() } else { study.open(reader) }
+            }
+        } label: { Image(systemName: "sidebar.trailing").font(.system(size: 17, weight: .semibold)) }
+            .buttonStyle(RoundButton(selected: study.isOpen))
+            .accessibilityLabel("Studio")
+            .accessibilityHint("Mostra le parole originali del versetto")
+            .accessibilityAddTraits(study.isOpen ? .isSelected : [])
+            .accessibilityShowsLargeContentViewer { Image(systemName: "sidebar.trailing"); Text("Studio") }
     }
 
     /// A tap for the version, changed while reading. How the page looks is chosen once, so it takes a hold.
@@ -197,7 +276,10 @@ private struct ReadingView: View {
         Group {
             switch panel {
             case .index:
-                IndexPanel(reader: reader, profile: profile, pen: pen) { show(nil) }
+                IndexPanel(reader: reader, profile: profile, pen: pen) {
+                    study.follow(reader, asked: true)
+                    show(nil)
+                }
                     .frame(width: width)
                     .modifier(Card())
                     .transition(growing(from: top ? UnitPoint(x: 1, y: 0.25) : .bottomTrailing))
@@ -311,27 +393,29 @@ nonisolated func clockEnd(_ covered: [CGRect], in size: CGSize) -> CGFloat {
     covered.filter { $0.maxX > size.width - 70 && $0.minY < size.height / 2 }.map(\.maxY).max() ?? 0
 }
 
-/// A phone on its side has the camera halfway down the margin: the four buttons go two above it and two below.
+/// A phone on its side has the camera halfway down the margin: two buttons go above it, two below and the study on the other side.
 nonisolated func buttonsFit(under clock: CGFloat, in height: CGFloat) -> Bool {
-    max(clock, 24) + 4 * 44 + 3 * 12 + 24 <= height
+    max(clock, 24) + 5 * 44 + 4 * 12 + 24 <= height
 }
 
 private struct Pages: UIViewRepresentable {
     let reader: Reader
     let marks: Marks
     let pen: Pen
+    let study: Study
     let ref: BookRef
     let covered: Bool
 
     func makeUIView(context: Context) -> BookView {
         let view = BookView(reader: reader, marks: marks, pen: pen)
+        view.study = study
         ref.view = view
         return view
     }
 
     func updateUIView(_ view: BookView, context: Context) {
         // Reading them here is what makes SwiftUI call back when they change.
-        _ = (reader.version, reader.size, reader.place, reader.look, reader.zoom, reader.stop, marks.all)
+        _ = (reader.version, reader.size, reader.place, reader.look, reader.zoom, reader.stop, marks.all, study.isOpen, study.verse)
         // Under a card VoiceOver keeps to the card and the buttons, which also close it.
         view.isAccessibilityElement = !covered
         view.follow()

@@ -22,6 +22,7 @@ final class BookView: MTKView {
     private var layouts: [PageMetrics: [Int: BookLayout]] = [:]
     private var preparing: Task<Void, Never>?
     private var opening: Task<Void, Never>?
+    private var cutting: Task<Void, Never>?
     private var textures: [PageID: MTLTexture] = [:]
     /// The visible pages in finer grain, while they are held close.
     private var sharp: [PageID: MTLTexture] = [:]
@@ -55,6 +56,13 @@ final class BookView: MTKView {
     private let tint = CAShapeLayer()
     private lazy var menu = UIEditMenuInteraction(delegate: self)
     private var stop: Stop?
+    /// Set by who shows the panel beside the book.
+    var study: Study?
+    /// The verse open there, softly shaded.
+    private var studied: Stop?
+    private var isCut = false
+    /// The page as it was before it changed size, on its way out.
+    private var veil: UIView?
     /// The closeness chosen in the settings.
     private var closeness: Double
     private let tap = UIImpactFeedbackGenerator(style: .soft)
@@ -100,6 +108,12 @@ final class BookView: MTKView {
     /// Two facing pages only when the device is open and wide.
     static func isSpread(_ size: CGSize) -> Bool { size.width > size.height && size.width >= 800 }
 
+    /// What is left to the book beside the study, or above it. In whole points, or the screen would round it to another size.
+    static func half(of size: CGSize) -> CGSize {
+        size.width > size.height
+            ? CGSize(width: (size.width / 2).rounded(.up), height: size.height) : CGSize(width: size.width, height: (size.height / 2).rounded(.up))
+    }
+
     /// A side of the screen this wide is taken by the clock or the camera, and holds the buttons too.
     static func isColumn(_ side: CGFloat) -> Bool { side >= 60 }
 
@@ -139,8 +153,13 @@ final class BookView: MTKView {
 
     /// Follows the reader after a choice made outside the book. Large books take a moment, so the old page stays until then.
     func follow() {
+        if let study, isCut != study.isCut {
+            isCut = study.isCut
+            dissolve()
+        }
         show(marks: visibleMarks)
-        if stop != reader.stop { showStop() }
+        if stop != reader.stop || studied != studying { showStop() }
+        makeRoom()
         if closeness != reader.zoom {
             closeness = reader.zoom
             if turn == nil, pinch == nil, pan == nil { rest(at: closeness) }
@@ -182,6 +201,33 @@ final class BookView: MTKView {
                 self.keepPlace()
                 if jumped { self.focus = (self.middle, version) }
             }
+        }
+    }
+
+    /// Called while the page still has its old size: what it shows melts into the new one as the study comes or goes.
+    private func dissolve() {
+        let old = snapshotView(afterScreenUpdates: false)
+        veil?.removeFromSuperview()
+        guard let old else { return }
+        veil = old
+        old.isUserInteractionEnabled = false
+        UIView.performWithoutAnimation { addSubview(old) }
+        UIView.animate(withDuration: 0.5, delay: 0, options: .curveEaseInOut) { old.alpha = 0 } completion: { _ in old.removeFromSuperview() }
+    }
+
+    /// The study takes half of the screen, the right or the lower one. A long book takes a moment to fit in what is left.
+    private func makeRoom() {
+        guard let study, study.isOpen, !study.isCut, cutting == nil, bounds.width > 0 else { return }
+        var safe = safeAreaInsets
+        if bounds.width > bounds.height { safe.right = 0 } else { safe.bottom = 0 }
+        let half = Self.metrics(Self.half(of: bounds.size), safe: safe), book = page.book, (version, textSize, look) = (version, textSize, look)
+        cutting = Task {
+            if layouts[half]?[book] == nil {
+                let layout = await Self.paginate(books[book], version, textSize, look, half)
+                if (version, textSize, look) == (self.version, self.textSize, self.look) { layouts[half, default: [:]][book] = layout }
+            }
+            cutting = nil
+            study.cut()
         }
     }
 
@@ -344,11 +390,16 @@ final class BookView: MTKView {
         let code = books[id.book].code, width = layout.metrics.size.width
         let here = shown.filter { $0.book == code }
         let stop = stop.flatMap { $0.book == code ? $0.verse(in: version) : nil }
-        guard !here.isEmpty || stop != nil else { return }
+        let studied = studied.flatMap { $0.book == code ? $0.verse(in: version) : nil }
+        guard !here.isEmpty || stop != nil || studied != nil else { return }
         if let stop, let number = layout.number(of: stop, on: id.page) {
             MarkDrawing.paintRibbon(under: number, size: textSize, on: look.paper)
         }
         let words = layout.words(on: id.page)
+        if let studied {
+            look.paper.accent.withAlphaComponent(0.14).setFill()
+            for line in Self.lines(of: studied, in: words) { UIBezierPath(roundedRect: line, cornerRadius: 5).fill() }
+        }
         let margin = layout.metrics.isLeft(id.page) ? layout.metrics.outer : layout.metrics.inner
         guard let first = words.first?.spot, let last = words.last?.spot else { return }
         let own = here.filter { $0.version == version && $0.start <= last && first <= $0.end }
@@ -365,6 +416,26 @@ final class BookView: MTKView {
             let versions = Version.allCases.filter { version in marks.contains { $0.version == version } }
             MarkDrawing.paintOrigins(versions, beside: words[i], margin: margin, on: look.paper)
         }
+    }
+
+    /// What a verse covers, line by line.
+    private static func lines(of verse: Int, in words: [Word]) -> [CGRect] {
+        Dictionary(grouping: words.filter { $0.spot.verse == verse }, by: \.baseline).values
+            .map { line in line.dropFirst().reduce(line[0].rect) { $0.union($1.rect) }.insetBy(dx: -4, dy: -3) }
+            .sorted { $0.minY < $1.minY }
+    }
+
+    /// The margin beside the studied verse, while its page lies flat: where one of its lines ends there, if any does.
+    private func tellSpot() {
+        guard let study, study.isCut else { return }
+        var spot: CGPoint?
+        if turn == nil, let studied, books[page.book].code == studied.book, let verse = studied.verse(in: version),
+           let words = layout(page.book)?.words(on: page.page), let margin = words.map(\.rect.maxX).max(),
+           case let lines = Self.lines(of: verse, in: words), let line = lines.first(where: { $0.maxX > margin - 4 }) ?? lines.first {
+            let point = CGPoint(x: (margin + 4 - zoom.origin.x) * zoom.scale, y: (line.midY - zoom.origin.y) * zoom.scale)
+            if bounds.contains(point) { spot = point }
+        }
+        if study.spot != spot { study.spot = spot }
     }
 
     /// VoiceOver reads the marks after the text of the page.
@@ -385,6 +456,15 @@ final class BookView: MTKView {
                 guard let self else { return false }
                 reader.stop = verse == stopped ? nil : Stop(version: version, book: code, verse: verse)
                 return true
+            }
+        }
+        if let study, study.isOpen {
+            accessibilityCustomActions? += verses.map { verse in
+                UIAccessibilityCustomAction(name: "Studia \(verse.reference(to: verse))") { [weak self] _ in
+                    guard let self else { return false }
+                    study.study(verse, of: code, in: version)
+                    return true
+                }
             }
         }
         let ribbon = stopped.flatMap { begun.contains($0) ? ["Sei arrivato a \($0.reference(to: $0))"] : nil } ?? []
@@ -422,8 +502,11 @@ final class BookView: MTKView {
         setNeedsDisplay()
     }
 
+    private var studying: Stop? { study.flatMap { $0.isOpen ? $0.verse : nil } }
+
     private func showStop() {
         stop = reader.stop
+        studied = studying
         tellMarks()
         textures = [:]
         for id in sharp.keys { sharp[id] = render(id, scale: contentScaleFactor * 2) }
@@ -444,24 +527,35 @@ final class BookView: MTKView {
         holding = nil
     }
 
-    private func hold(_ touch: UITouch) {
-        holding = nil
-        guard turn == nil, let metrics, touch == self.touch || touch == pan?.touch else { return }
-        let point = zoom.book(touchStart)
+    /// With the words of its page and where the page begins.
+    private func verse(under touch: CGPoint) -> (id: PageID, words: [Word], left: CGFloat, verse: Int)? {
+        guard let metrics else { return nil }
+        let point = zoom.book(touch)
         let right = metrics.spread && point.x >= metrics.size.width, left = right ? metrics.size.width : 0
-        guard let id = neighbour(right ? 1 : 0), let words = layout(id.book)?.words(on: id.page) else { return }
+        guard let id = neighbour(right ? 1 : 0), let words = layout(id.book)?.words(on: id.page) else { return nil }
         let p = CGPoint(x: point.x - left, y: point.y)
         // Between the lines the closest one counts; the margins are for the thumbs.
-        guard let verse = words.filter({ $0.rect.insetBy(dx: -$0.size * 0.4, dy: -$0.size * 0.5).contains(p) })
-            .min(by: { abs($0.rect.midY - p.y) < abs($1.rect.midY - p.y) })?.spot.verse else { return }
+        return words.filter({ $0.rect.insetBy(dx: -$0.size * 0.4, dy: -$0.size * 0.5).contains(p) })
+            .min(by: { abs($0.rect.midY - p.y) < abs($1.rect.midY - p.y) }).map { (id, words, left, $0.spot.verse) }
+    }
+
+    /// With the study open, a tap brings a verse there.
+    private func pick(at point: CGPoint) {
+        guard let study, study.isOpen, hypot(point.x - touchStart.x, point.y - touchStart.y) <= 6,
+              let found = verse(under: touchStart) else { return }
+        study.study(found.verse, of: books[found.id.book].code, in: version)
+    }
+
+    private func hold(_ touch: UITouch) {
+        holding = nil
+        guard turn == nil, touch == self.touch || touch == pan?.touch, let (id, words, left, verse) = verse(under: touchStart) else { return }
         // Until it lifts, this finger has done its part.
         resting.insert(touch)
         self.touch = nil
         pan = nil
         held = Stop(version: version, book: books[id.book].code, verse: verse)
         let path = UIBezierPath()
-        for line in Dictionary(grouping: words.filter { $0.spot.verse == verse }, by: \.baseline).values {
-            let r = line.dropFirst().reduce(line[0].rect) { $0.union($1.rect) }.insetBy(dx: -4, dy: -3)
+        for r in Self.lines(of: verse, in: words) {
             path.append(UIBezierPath(roundedRect: CGRect(
                 x: (r.minX + left - zoom.origin.x) * zoom.scale, y: (r.minY - zoom.origin.y) * zoom.scale,
                 width: r.width * zoom.scale, height: r.height * zoom.scale), cornerRadius: 5))
@@ -482,6 +576,7 @@ final class BookView: MTKView {
         renderer.draw(in: self, page: metrics.size, spread: metrics.spread, zoom: zoom, turn: turn) {
             texture($0.flatMap(neighbour))
         }
+        tellSpot()
     }
 
     // MARK: Turning
@@ -812,6 +907,8 @@ final class BookView: MTKView {
             turn?.release(velocity: SIMD2(Float(speed.x), Float(speed.y)))
         } else if !cancelled, UIAccessibility.isReduceMotionEnabled, abs(point.x - touchStart.x) > 40 {
             _ = jump(point.x < touchStart.x ? .forward : .backward)
+        } else if !cancelled {
+            pick(at: point)
         }
     }
 
@@ -828,6 +925,7 @@ final class BookView: MTKView {
             pan = nil
             if jump(dx < 0 ? .forward : .backward) { return }
         }
+        if !cancelled { pick(at: point) }
         letGo(velocity: cancelled ? .zero : velocity(touch, point))
     }
 

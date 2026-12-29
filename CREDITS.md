@@ -12,3 +12,14 @@
 - **Bibbia Aperta (Open Translation Bible, Italian, 2026)** — Bibbia Aperta — Open Translation Bible, edizione italiana (https://openbible.uk), CC BY-SA 4.0. Text converted to JSON; section headings and Psalm titles stored separately from the verses are not included.
 
 License: https://creativecommons.org/licenses/by-sa/4.0/
+
+# Study credits
+
+## CC BY 4.0
+
+- **MACULA Greek Linguistic Datasets (Nestle 1904)** — Biblica, Inc. (https://github.com/Clear-Bible/macula-greek), CC BY 4.0. The Greek words of the New Testament.
+- **TAHOT and TBESH** — Tyndale House, Cambridge, and STEPBible.org (https://github.com/STEPBible/STEPBible-Data), CC BY 4.0. The Hebrew and Aramaic words of the Old Testament, and the lexicon the meanings start from.
+
+Changes: converted to JSON and matched to the verse numbers of the Riveduta; cantillation marks removed; transliteration simplified. The Italian meanings are not part of the sources: they were written for this app with the help of AI, and no scholar has reviewed them.
+
+License: https://creativecommons.org/licenses/by/4.0/

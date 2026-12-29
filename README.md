@@ -156,7 +156,7 @@ xcodebuild test -scheme Bibbia -destination 'platform=iOS Simulator,name=iPhone 
 <!-- USAGE EXAMPLES -->
 ## Usage
 
-Four round buttons sit beside the page on an open Duo and below it on an upright iPhone.
+Five round buttons sit beside the page on an open Duo and below it on an upright iPhone.
 
 | Button | What it does |
 | --- | --- |
@@ -164,10 +164,12 @@ Four round buttons sit beside the page on an open Duo and below it on an upright
 | **Versione** (Version, shown as **Aa**) | Tap to change version. Hold to change typeface, size, spacing, paper and zoom |
 | **Penna** (Pen) | Opens the pen, the highlighter and the eraser |
 | **Indice** (Index) | Opens the books and chapters, and your profile |
+| **Studio** (Study) | Splits the screen: the Bible on one half, the Greek or Hebrew words of a verse on the other |
 
 * **Turn the page:** drag across it.
 * **Zoom:** pinch. Double tap to go back to the full page.
 * **Mark where you stopped:** hold a verse and choose **Segna qui** (Mark here).
+* **Study a verse:** with **Studio** open, tap the verse. Tap one of its words for its meaning in Italian and the other verses where it occurs.
 
 ### Rebuild the Bible texts
 
@@ -181,6 +183,12 @@ python3 -I tools/testi.py ita1927_vpl.txt ita1885_vpl.txt itafb_vpl.txt
 
 ```sh
 python3 -I tools/aperte.py
+```
+
+The Greek and Hebrew words of **Studio** are in `Resources/Study`, and their Italian meanings in `tools/studio.tsv`. To correct a meaning, edit that file, download the sources named at the top of `tools/studio.py` into a folder, and run:
+
+```sh
+python3 -I tools/studio.py FOLDER
 ```
 
 ### Bring in your own Nuova Riveduta or Riveduta 2020
@@ -206,6 +214,7 @@ Send the file to your iPhone, then open **Indice**, your profile, **Versioni del
 - [x] Pen, highlighter and bookmarks
 - [x] Goals, streak and reminders
 - [x] Private copy on iCloud
+- [x] Greek and Hebrew words beside the text
 - [ ] Keep the buttons off the text on regular iPhones in landscape
 - [ ] Test by hand with Apple Pencil and VoiceOver on a real Duo
 - [ ] TestFlight
@@ -242,7 +251,7 @@ Bug reports and ideas are welcome: [open an issue](https://github.com/skfallin/b
 
 Copyright (C) 2026 skfallin. The code is distributed under the GNU General Public License v3.0: you can use it and change it, but if you distribute an app based on it, you must publish its source code under the same license. See [`LICENSE`](LICENSE) for more information.
 
-Riveduta, Diodati and Bibbia della libertà are in the public domain. Nuova Traduzione Aperta and Bibbia Aperta are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), with attribution in [`CREDITS.md`](CREDITS.md) and in the app. The avatars are by another author, under the MIT License, in `Resources/Avatars/LICENSE.txt`.
+Riveduta, Diodati and Bibbia della libertà are in the public domain. Nuova Traduzione Aperta and Bibbia Aperta are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), with attribution in [`CREDITS.md`](CREDITS.md) and in the app. The Greek and Hebrew words come from MACULA Greek and STEPBible.org, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The avatars are by another author, under the MIT License, in `Resources/Avatars/LICENSE.txt`.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 

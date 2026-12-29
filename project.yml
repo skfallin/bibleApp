@@ -14,7 +14,7 @@ targets:
   Bibbia:
     type: application
     platform: iOS
-    sources: [Sources, {path: Resources/Bible, type: folder}, {path: Resources/Avatars, type: folder}]
+    sources: [Sources, {path: Resources/Bible, type: folder}, {path: Resources/Avatars, type: folder}, {path: Resources/Study, type: folder}]
     info:
       path: Info.plist
       properties:
