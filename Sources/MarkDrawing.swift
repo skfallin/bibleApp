@@ -148,11 +148,21 @@ nonisolated enum MarkDrawing {
         path.fill()
     }
 
+    /// The one mark the eraser takes at this point: of those over each other the smallest, a ring before the line
+    /// under its whole sentence, then the latest.
+    static func touched(_ marks: [Mark], at p: CGPoint, words: [Word], width: CGFloat, reach: CGFloat = 9) -> Mark? {
+        func extent(_ mark: Mark) -> Int { mark.shape == .free ? 0 : words.count { mark.start <= $0.spot && $0.spot <= mark.end } }
+        return marks.filter { touches($0, p, words: words, width: width, reach: reach) }
+            .min { (extent($0), $1.date) < (extent($1), $0.date) }
+    }
+
     static func touches(_ mark: Mark, _ p: CGPoint, words: [Word], width: CGFloat, reach: CGFloat = 9) -> Bool {
         if !mark.isDrawn { return false }
-        if mark.shape == .free {
-            return path(mark, words: words, width: width).cgPath
+        // A ring goes past its words, over the ones beside them.
+        if mark.shape == .free || mark.shape == .circle {
+            let isOnInk = path(mark, words: words, width: width).cgPath
                 .copy(strokingWithWidth: reach * 2, lineCap: .round, lineJoin: .round, miterLimit: 1).contains(p)
+            if isOnInk || mark.shape == .free { return isOnInk }
         }
         return rows(mark, words).contains { $0.insetBy(dx: -reach / 2, dy: -reach / 2).contains(p) }
     }

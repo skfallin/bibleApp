@@ -735,14 +735,15 @@ final class BookView: MTKView {
     private func draw(_ touches: [UITouch], ahead: [UITouch]) {
         guard var stroke else { return }
         let code = books[stroke.page.book].code
+        let mine = pen.tool == .eraser ? marks.all.filter { $0.version == version && $0.book == code } : []
         for touch in touches {
             let last = stroke.points.last
             guard stroke.add(zoom.book(touch.preciseLocation(in: self))), pen.tool == .eraser, let p = stroke.points.last else { continue }
             let from = last ?? p, steps = max(1, Int(hypot(p.x - from.x, p.y - from.y) / 6))
             for i in 1...steps {
                 let t = CGFloat(i) / CGFloat(steps), q = CGPoint(x: from.x + (p.x - from.x) * t, y: from.y + (p.y - from.y) * t)
-                for mark in shown where mark.version == version && mark.book == code && !stroke.erased.contains(mark.id)
-                    && MarkDrawing.touches(mark, q, words: stroke.words, width: stroke.width, reach: Stroke.reach / zoom.scale) {
+                // With those this stroke has already taken: what was under them is safe until the next one.
+                if let mark = MarkDrawing.touched(mine, at: q, words: stroke.words, width: stroke.width, reach: Stroke.reach / zoom.scale) {
                     stroke.erased.insert(mark.id)
                 }
             }
