@@ -15,7 +15,7 @@ final class Passage {
 
     static func of(_ entry: Entry, width: CGFloat, size: CGFloat) -> Passage {
         // Drawing more next to a mark changes it without changing its name.
-        let marks = entry.marks.map { "\($0.id) \($0.shape) \($0.date.timeIntervalSince1970) \($0.start) \($0.end)" }.joined(separator: " ")
+        let marks = entry.marks.map { "\($0.id) \($0.shape) \($0.side?.rawValue ?? "") \($0.date.timeIntervalSince1970) \($0.start) \($0.end)" }.joined(separator: " ")
         let key = "\(marks) \(width) \(size) \(Look.now) \(entry.span.version.isAvailable)" as NSString
         if let passage = made.object(forKey: key) { return passage }
         let passage = Passage(entry, width: width, size: size)
@@ -32,8 +32,15 @@ final class Passage {
         // Loops and felt tip reach a little past the words.
         let edge = size * 0.5
         let look = Look.now
+        // What was written in a margin needs one here too.
+        func margin(_ side: Mark.Side, _ reach: (CGPoint) -> CGFloat) -> CGFloat {
+            let most = marks.filter { $0.side == side }.flatMap(\.strokes).joined().map(reach).max() ?? 0
+            // shortcut: past a third of the width a drawing goes over the words, make it smaller if anyone writes that wide.
+            return min(max(edge, most * size + edge), max(edge, width / 3))
+        }
+        let left = margin(.left) { -$0.x }, right = margin(.right) { $0.x }
         let layout = BookLayout(text: Self.text(of: mark, size: size), title: "", metrics: PageMetrics(
-            size: CGSize(width: width, height: 100_000), spread: false, top: edge, bottom: 0, inner: edge, outer: edge), look: look)
+            size: CGSize(width: width, height: 100_000), spread: false, top: edge, bottom: 0, inner: left, outer: right), look: look)
         let manager = layout.manager, words = layout.words(on: 0)
         var lines: [(top: CGFloat, characters: NSRange)] = []
         if layout.pageCount > 0 {
@@ -52,7 +59,7 @@ final class Passage {
         let boxes = marks.map { mark in
             mark.shape == .note
                 ? words.filter { mark.start <= $0.spot && $0.spot <= mark.end }.reduce(CGRect.null) { $0.union($1.rect) }
-                : MarkDrawing.path(mark, words: words, width: width).bounds
+                : MarkDrawing.path(mark, words: words, width: width, clear: true).bounds
         }
         let box = boxes.reduce(CGRect.null) { $0.union($1) }
         func touched(_ box: CGRect) -> [Int] { lines.indices.filter { lines[$0].top < box.maxY && lines[$0].top + size > box.minY } }
@@ -72,11 +79,11 @@ final class Passage {
             context.translateBy(x: 0, y: -top)
             let characters = NSUnionRange(lines[first].characters, lines[last].characters)
             manager.drawGlyphs(forGlyphRange: manager.glyphRange(forCharacterRange: characters, actualCharacterRange: nil),
-                               at: CGPoint(x: edge, y: edge))
+                               at: CGPoint(x: left, y: edge))
             // Felt tip goes under the ink.
             for felt in [true, false] {
                 for mark in marks where (mark.shape == .highlight) == felt {
-                    MarkDrawing.paint(mark, words: words, width: width, echo: isElsewhere, on: look.paper)
+                    MarkDrawing.paint(mark, words: words, width: width, echo: isElsewhere, clear: true, on: look.paper)
                 }
             }
             context.restoreGState()

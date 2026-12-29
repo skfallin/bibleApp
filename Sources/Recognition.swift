@@ -37,12 +37,71 @@ nonisolated enum Recognition {
             return mark(.underline, hit.first!.spot, hit.last!.spot)
         }
 
-        guard let anchor = nearest(CGPoint(x: box.midX, y: box.midY), words) else { return nil }
-        // Three decimals of a letter are finer than any screen, and keep the file small.
-        func em(_ d: CGFloat) -> CGFloat { (d / anchor.size * 1000).rounded() / 1000 }
-        return mark(.free, anchor.spot, anchor.spot, [stroke.map {
-            CGPoint(x: em($0.x - anchor.rect.minX), y: em($0.y - anchor.baseline))
-        }])
+        return placed(mark(.free, first.spot, first.spot), [stroke], words)
+    }
+
+    // MARK: Free drawings
+
+    /// The same drawing with these strokes, in the page's coordinates, tied to the word where it begins.
+    private static func placed(_ mark: Mark, _ strokes: [[CGPoint]], _ words: [Word]) -> Mark? {
+        guard let first = strokes.first, !first.isEmpty else { return nil }
+        let box = bounds(first)
+        guard let word = nearest(CGPoint(x: box.midX, y: box.midY), words) else { return nil }
+        var mark = mark
+        (mark.start, mark.end, mark.strokes) = (word.spot, word.spot, [])
+        let left = words.map(\.rect.minX).min()!, right = words.filter { $0.baseline == word.baseline }.map(\.rect.maxX).max()!
+        mark.side = box.midX < left ? .left : box.midX > right ? .right : .over
+        // Twice: how far a margin begins depends on how high the drawing is.
+        for _ in 0..<2 {
+            guard let origin = origin(of: mark, words) else { return nil }
+            // Three decimals of a letter are finer than any screen, and keep the file small.
+            func em(_ d: CGFloat) -> CGFloat { (d / origin.size * 1000).rounded() / 1000 }
+            mark.strokes = strokes.map { $0.map { CGPoint(x: em($0.x - origin.point.x), y: em($0.y - origin.point.y)) } }
+        }
+        return mark
+    }
+
+    /// Where the strokes are measured from: the start of the word, or for a drawing in a margin the edge of the text beside it.
+    /// `clear` keeps it past the longest line, where lines are ragged.
+    static func origin(of mark: Mark, _ words: [Word], clear: Bool = false) -> (point: CGPoint, size: CGFloat)? {
+        let pieces = words.filter { $0.spot == mark.start }
+        // Of a word broken in two, the second piece is the one by the left margin.
+        guard let word = mark.side == .left ? pieces.last : pieces.first else { return nil }
+        var x = word.rect.minX
+        if mark.side == .left { x = words.map(\.rect.minX).min()! }
+        if mark.side == .right {
+            let heights = (mark.strokes.first ?? []).map { word.baseline + $0.y * word.size }
+            let top = heights.min() ?? word.baseline, bottom = heights.max() ?? word.baseline
+            x = words.filter { clear || $0.baseline == word.baseline || $0.rect.minY < bottom && top < $0.rect.maxY }.map(\.rect.maxX).max()!
+        }
+        return (CGPoint(x: x, y: word.baseline), word.size)
+    }
+
+    /// The strokes in the page's coordinates. None when the drawing is on another page.
+    static func strokes(of mark: Mark, _ words: [Word], clear: Bool = false) -> [[CGPoint]] {
+        guard let (point, size) = origin(of: mark, words, clear: clear) else { return [] }
+        return mark.strokes.map { $0.map { CGPoint(x: point.x + $0.x * size, y: point.y + $0.y * size) } }
+    }
+
+    private static func isNear(_ a: [[CGPoint]], _ b: [[CGPoint]], within reach: CGFloat) -> Bool {
+        let a = a.joined(), b = b.joined()
+        guard !a.isEmpty, !b.isEmpty, bounds(Array(a)).insetBy(dx: -reach, dy: -reach).intersects(bounds(Array(b)).insetBy(dx: -0.5, dy: -0.5))
+        else { return false }
+        return a.contains { p in b.contains { hypot($0.x - p.x, $0.y - p.y) < reach } }
+    }
+
+    /// Drawings of older builds that lie in a margin of this page are tied to it, and what was left out joins them again.
+    static func mended(_ marks: [Mark], words: [Word], version: Version, book: String) -> [Mark] {
+        var moved: Set<Mark.ID> = []
+        let all = marks.map { old in
+            guard old.shape == .free, old.side == nil, old.version == version, old.book == book,
+                  let new = placed(old, strokes(of: old, words), words), new.side != .over else { return old }
+            moved.insert(new.id)
+            return new
+        }
+        guard !moved.isEmpty else { return marks }
+        // Joined only once all are in place: each goes into one that came before it, and none is lost on the way.
+        return all.reduce(into: []) { $0 = moved.contains($1.id) ? adding($1, to: $0, words: words) : $0 + [$1] }
     }
 
     /// Adds a mark to the others. The same kind on the same words is replaced; on words that touch, it grows.
@@ -50,17 +109,21 @@ nonisolated enum Recognition {
         var new = new
         var marks = marks
         if new.shape == .free {
-            // Strokes drawn one after the other are one drawing: a star, an arrow, a letter.
-            guard let last = marks.last, last.shape == .free, last.ink == new.ink, last.version == new.version,
-                  last.book == new.book, new.date.timeIntervalSince(last.date) < 1.5,
-                  let from = words.first(where: { $0.spot == new.start }),
-                  let to = words.first(where: { $0.spot == last.start }) else { return marks + [new] }
-            let moved = new.strokes.map { $0.map {
-                CGPoint(x: $0.x + (from.rect.minX - to.rect.minX) / to.size, y: $0.y + (from.baseline - to.baseline) / to.size)
+            // Strokes drawn close together, or one right after the other, are one drawing: a star, a letter, a question mark.
+            let drawn = strokes(of: new, words)
+            guard let size = words.first?.size, let i = marks.lastIndex(where: { old in
+                guard old.shape == .free, old.ink == new.ink, old.version == new.version, old.book == new.book else { return false }
+                let there = strokes(of: old, words)
+                let follows = old.id == marks.last?.id && 0..<1.5 ~= new.date.timeIntervalSince(old.date)
+                return !there.isEmpty && (follows || isNear(there, drawn, within: size))
+            }), let origin = origin(of: marks[i], words) else { return marks + [new] }
+            var whole = marks.remove(at: i)
+            whole.strokes += drawn.map { $0.map {
+                CGPoint(x: ($0.x - origin.point.x) / origin.size, y: ($0.y - origin.point.y) / origin.size)
             } }
-            marks[marks.count - 1].strokes += moved
-            marks[marks.count - 1].date = new.date
-            return marks
+            whole.date = max(whole.date, new.date)
+            whole.note = Mark.joined(whole.note, new.note)
+            return marks + [whole]
         }
         let order = Dictionary(words.enumerated().map { ($1.spot, $0) }, uniquingKeysWith: { $1 })
         func touch(_ a: Spot, _ b: Spot) -> Bool {

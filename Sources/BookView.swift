@@ -337,6 +337,7 @@ final class BookView: MTKView {
         }
         accessibilityLabel = (page.page..<page.page + step).map(layout.text(of:)).joined(separator: "\n")
         tellMarks()
+        mendMarks()
         setNeedsDisplay()
         // Prepare the neighbours once this frame is out, so a swipe never waits for text drawing.
         DispatchQueue.main.async { [weak self] in self?.prepare() }
@@ -456,6 +457,15 @@ final class BookView: MTKView {
             if bounds.contains(point) { spot = point }
         }
         if study.spot != spot { study.spot = spot }
+    }
+
+    private func mendMarks() {
+        let code = books[page.book].code
+        guard marks.all.contains(where: { $0.shape == .free && $0.side == nil && $0.version == version && $0.book == code }),
+              let layout = layout(page.book) else { return }
+        marks.mend(to: (page.page..<page.page + step).reduce(marks.all) {
+            Recognition.mended($0, words: layout.words(on: $1), version: version, book: code)
+        })
     }
 
     /// VoiceOver reads the marks after the text of the page.

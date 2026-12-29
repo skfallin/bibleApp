@@ -141,7 +141,9 @@ struct EntryTests {
     }
 
     @Test func thePassageHasOneNote() {
-        let marks = scratchMarks(), one = mark(2017), two = mark(2017, 5, .circle)
+        let marks = scratchMarks(), one = mark(2017)
+        var two = mark(2017, 5, .circle)
+        two.date = one.date.addingTimeInterval(1)
         marks.change(to: [one, two])
         marks.write("Prima", on: [one.id])
         marks.write("Seconda", on: [two.id])

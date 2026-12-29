@@ -51,14 +51,11 @@ nonisolated enum MarkDrawing {
     static let feltHeight: CGFloat = 1.02
 
     /// The part of a mark that falls on this page. Empty when none does.
-    static func path(_ mark: Mark, words: [Word], width: CGFloat) -> UIBezierPath {
+    static func path(_ mark: Mark, words: [Word], width: CGFloat, clear: Bool = false) -> UIBezierPath {
         let path = UIBezierPath()
         if mark.shape == .free {
-            guard let anchor = words.first(where: { $0.spot == mark.start }) else { return path }
-            let strokes = mark.strokes.map { $0.map {
-                CGPoint(x: anchor.rect.minX + $0.x * anchor.size, y: anchor.baseline + $0.y * anchor.size)
-            } }
-            for stroke in strokes { path.append(smooth(stroke)) }
+            for stroke in Recognition.strokes(of: mark, words, clear: clear) { path.append(smooth(stroke)) }
+            guard !path.isEmpty else { return path }
             // With another font the word may sit near the edge: the drawing stays on the paper.
             let box = path.bounds
             let shift = box.minX < 4 ? 4 - box.minX : box.maxX > width - 4 ? max(width - 4 - box.maxX, 4 - box.minX) : 0
@@ -105,8 +102,8 @@ nonisolated enum MarkDrawing {
     }
 
     /// An echo is a mark made in another version: a paler felt tip, or a dashed line.
-    static func paint(_ mark: Mark, words: [Word], width: CGFloat, echo: Bool = false, on paper: Paper = .ivory) {
-        let path = path(mark, words: words, width: width)
+    static func paint(_ mark: Mark, words: [Word], width: CGFloat, echo: Bool = false, clear: Bool = false, on paper: Paper = .ivory) {
+        let path = path(mark, words: words, width: width, clear: clear)
         guard !path.isEmpty, let size = words.first?.size, let context = UIGraphicsGetCurrentContext() else { return }
         if mark.shape == .highlight {
             context.saveGState()

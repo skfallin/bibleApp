@@ -17,6 +17,7 @@ nonisolated enum Ink: String, Codable, CaseIterable, Sendable {
 /// Something drawn on the words of one version, a page of it kept whole, or a note whose drawing was erased.
 nonisolated struct Mark: Codable, Identifiable, Equatable, Sendable {
     enum Shape: String, Codable, Sendable { case underline, circle, highlight, free, page, note }
+    enum Side: String, Codable, Sendable { case left, right, over }
 
     var id = UUID()
     var version: Version
@@ -25,8 +26,10 @@ nonisolated struct Mark: Codable, Identifiable, Equatable, Sendable {
     var end: Spot
     var shape: Shape
     var ink: Ink
-    /// Free drawings only: strokes measured in font sizes from the start of the first word's baseline.
+    /// Free drawings only: strokes measured in font sizes from `Recognition.origin`.
     var strokes: [[CGPoint]] = []
+    /// Free drawings only: in a margin or over the words. Nil in those of older builds, which did not say.
+    var side: Side?
     var date = Date()
     var note: String?
 
@@ -183,6 +186,13 @@ nonisolated extension Int {
         past.append(all)
         all = marks
         removals = 0
+        save()
+    }
+
+    /// The same marks, better placed: not a step to take back.
+    func mend(to marks: [Mark]) {
+        guard isLoaded, marks != all else { return }
+        all = marks
         save()
     }
 
