@@ -1,6 +1,6 @@
 import UIKit
 
-/// The few lines around a mark, laid out like the book so that the mark falls on the same words.
+/// The few lines around some marks, laid out like the book so that each falls on the same words.
 final class Passage {
     let image: UIImage
     /// What the lines say.
@@ -13,20 +13,22 @@ final class Passage {
     }()
     private static var read: (book: String, version: Version, verses: [[String]])?
 
-    static func of(_ mark: Mark, width: CGFloat, size: CGFloat) -> Passage {
+    static func of(_ entry: Entry, width: CGFloat, size: CGFloat) -> Passage {
         // Drawing more next to a mark changes it without changing its name.
-        let key = "\(mark.id) \(mark.shape) \(mark.date.timeIntervalSince1970) \(mark.start) \(mark.end) \(width) \(size) \(Look.now) \(mark.version.isAvailable)" as NSString
+        let marks = entry.marks.map { "\($0.id) \($0.shape) \($0.date.timeIntervalSince1970) \($0.start) \($0.end)" }.joined(separator: " ")
+        let key = "\(marks) \(width) \(size) \(Look.now) \(entry.span.version.isAvailable)" as NSString
         if let passage = made.object(forKey: key) { return passage }
-        let passage = Passage(mark, width: width, size: size)
+        let passage = Passage(entry, width: width, size: size)
         let pixels = passage.image.size.width * passage.image.size.height * passage.image.scale * passage.image.scale
         made.setObject(passage, forKey: key, cost: Int(pixels) * 4)
         return passage
     }
 
-    init(_ whole: Mark, width: CGFloat, size: CGFloat) {
+    init(_ entry: Entry, width: CGFloat, size: CGFloat) {
         // Made on a Bible that is not on this iPhone: the same verses in the Riveduta.
-        let isElsewhere = !whole.version.isAvailable
-        let mark = isElsewhere ? whole.inTheRiveduta : whole
+        let isElsewhere = !entry.span.version.isAvailable
+        let mark = isElsewhere ? entry.span.inTheRiveduta : entry.span
+        let marks = isElsewhere ? entry.marks.map(\.inTheRiveduta) : entry.marks
         // Loops and felt tip reach a little past the words.
         let edge = size * 0.5
         let look = Look.now
@@ -36,7 +38,8 @@ final class Passage {
         var lines: [(top: CGFloat, characters: NSRange)] = []
         if layout.pageCount > 0 {
             manager.enumerateLineFragments(forGlyphRange: manager.glyphRange(for: manager.textContainers[0])) { fragment, _, _, glyphs, _ in
-                lines.append((edge + fragment.minY + manager.location(forGlyphAt: glyphs.location).y - size * 0.74,
+                // The end of the line: at its start there may be the number of the verse, which stands higher.
+                lines.append((edge + fragment.minY + manager.location(forGlyphAt: NSMaxRange(glyphs) - 1).y - size * 0.74,
                               manager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)))
             }
         }
@@ -46,13 +49,18 @@ final class Passage {
             return
         }
 
-        let box = mark.shape == .note
-            ? words.filter { mark.start <= $0.spot && $0.spot <= mark.end }.reduce(CGRect.null) { $0.union($1.rect) }
-            : MarkDrawing.path(mark, words: words, width: width).bounds
-        let touched = mark.shape == .page ? [] : lines.indices.filter { lines[$0].top < box.maxY && lines[$0].top + size > box.minY }
-        // A line before the mark and one after it.
-        let first = max(0, (touched.first ?? 0) - 1)
-        let last = min(lines.count - 1, max(first + 2, min((touched.last ?? 0) + 1, first + 4)))
+        let boxes = marks.map { mark in
+            mark.shape == .note
+                ? words.filter { mark.start <= $0.spot && $0.spot <= mark.end }.reduce(CGRect.null) { $0.union($1.rect) }
+                : MarkDrawing.path(mark, words: words, width: width).bounds
+        }
+        let box = boxes.reduce(CGRect.null) { $0.union($1) }
+        func touched(_ box: CGRect) -> [Int] { lines.indices.filter { lines[$0].top < box.maxY && lines[$0].top + size > box.minY } }
+        let rows = mark.shape == .page ? [] : boxes.map(touched)
+        // A line before the marks and one after them. A long one is cut short, but each has to be seen.
+        let first = max(0, (rows.compactMap(\.first).min() ?? 0) - 1)
+        let most = max(first + 4, (rows.compactMap(\.first).max() ?? 0) + 1)
+        let last = min(lines.count - 1, max(first + 2, min((rows.compactMap(\.last).max() ?? 0) + 1, most)))
         // A wide loop on the first line needs room above it, one on the last below.
         let around = mark.shape == .page ? CGRect(x: 0, y: lines[first].top, width: 0, height: 0) : box.insetBy(dx: 0, dy: -size * 0.2)
         let top = min(lines[first].top - edge, max(around.minY, lines[first].top - size * 2))
@@ -65,7 +73,12 @@ final class Passage {
             let characters = NSUnionRange(lines[first].characters, lines[last].characters)
             manager.drawGlyphs(forGlyphRange: manager.glyphRange(forCharacterRange: characters, actualCharacterRange: nil),
                                at: CGPoint(x: edge, y: edge))
-            MarkDrawing.paint(mark, words: words, width: width, echo: isElsewhere, on: look.paper)
+            // Felt tip goes under the ink.
+            for felt in [true, false] {
+                for mark in marks where (mark.shape == .highlight) == felt {
+                    MarkDrawing.paint(mark, words: words, width: width, echo: isElsewhere, on: look.paper)
+                }
+            }
             context.restoreGState()
             // Where the text goes on, the line fades.
             let ramp = CGGradient(colorsSpace: nil, colors: [UIColor(white: 0, alpha: 0.15).cgColor, UIColor.black.cgColor] as CFArray, locations: nil)!

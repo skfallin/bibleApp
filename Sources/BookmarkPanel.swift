@@ -22,7 +22,7 @@ struct BookmarkPanel: View {
     /// The passage to bring into view.
     @State private var sought: Mark.ID?
     /// When each passage comes back with a notice.
-    @State private var returns: [Mark.ID: Date] = [:]
+    @State private var returns: [(mark: Mark, date: Date)] = []
     @State private var isRefused = false
     @FocusState private var writing: Mark.ID?
     @AccessibilityFocusState private var spoken: Spoken?
@@ -210,14 +210,14 @@ struct BookmarkPanel: View {
 
     private struct Shelf: Identifiable {
         let book: Book
-        let marks: [Mark]
+        let entries: [Entry]
         var id: String { book.code }
     }
 
     private var shelves: [Shelf] {
         let byBook = Dictionary(grouping: marks.all, by: \.book)
         return Self.books.compactMap { book in
-            byBook[book.code].map { Shelf(book: book, marks: $0.sorted { ($0.start, $0.date) < ($1.start, $1.date) }) }
+            byBook[book.code].map { Shelf(book: book, entries: Entry.all($0)) }
         }
     }
 
@@ -234,15 +234,15 @@ struct BookmarkPanel: View {
                             .accessibilityAddTraits(.isHeader)
                             .padding(.horizontal, 20)
                             .padding(.top, 18)
-                        ForEach(shelf.marks) { mark in
-                            row(mark, shelf.book)
-                                .id(mark.id)
+                        ForEach(shelf.entries) { entry in
+                            row(entry, shelf.book)
+                                .id(entry.id)
                                 // A note growing under the keyboard is followed.
                                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
-                                    if writing == mark.id { scroll.scrollTo(mark.id, anchor: .bottom) }
+                                    if writing == entry.id { scroll.scrollTo(entry.id, anchor: .bottom) }
                                 }
                                 .transition(.opacity)
-                            if mark.id != shelf.marks.last?.id { line.padding(.horizontal, 20) }
+                            if entry.id != shelf.entries.last?.id { line.padding(.horizontal, 20) }
                         }
                     }
                 }
@@ -252,9 +252,9 @@ struct BookmarkPanel: View {
             .scrollDismissesKeyboard(.interactively)
             .onAppear {
                 // Where one is reading, not the start of the Bible.
-                guard !scrolls, let here = shelves.first(where: { $0.id == reader.place.book })?.marks else { return }
+                guard !scrolls, let here = shelves.first(where: { $0.id == reader.place.book })?.entries else { return }
                 let verse = reader.visible?.lowerBound ?? reader.place.verse
-                if let near = here.first(where: { $0.start.verse >= verse }) ?? here.last {
+                if let near = here.first(where: { $0.span.start.verse >= verse }) ?? here.last {
                     scroll.scrollTo(near.id, anchor: UnitPoint(x: 0, y: 0.25))
                 }
             }
@@ -273,8 +273,9 @@ struct BookmarkPanel: View {
         }
     }
 
-    private func row(_ mark: Mark, _ book: Book) -> some View {
-        let passage = Passage.of(mark, width: width - 40 + size, size: size)
+    private func row(_ entry: Entry, _ book: Book) -> some View {
+        let mark = entry.span
+        let passage = Passage.of(entry, width: width - 40 + size, size: size)
         let elsewhere = mark.version == reader.version ? nil : mark.version.name
         return VStack(alignment: .leading, spacing: 0) {
             Button {
@@ -302,12 +303,12 @@ struct BookmarkPanel: View {
                 .contentShape(.rect)
             }
             .buttonStyle(PressedRow())
-            .accessibilityLabel([ "\(book.singular) \(mark.verses)", elsewhere, mark.kind, passage.text].compactMap { $0 }.joined(separator: ". "))
+            .accessibilityLabel([ "\(book.singular) \(mark.verses)", elsewhere, entry.kind, passage.text].compactMap { $0 }.joined(separator: ". "))
             .accessibilityHint("Apre il passo")
             .overlay(alignment: .topTrailing) {
                 HStack(spacing: 0) {
-                    clock(mark, "\(book.singular) \(mark.verses)", passage.text)
-                    Button { remove([mark]) } label: {
+                    clock(entry, "\(book.singular) \(mark.verses)", passage.text)
+                    Button { remove(entry.marks) } label: {
                         Image(systemName: "trash")
                             .font(.system(size: 15))
                             .foregroundStyle(Color(BookText.ink).opacity(0.6))
@@ -315,11 +316,13 @@ struct BookmarkPanel: View {
                             .contentShape(.rect)
                     }
                     .buttonStyle(PressedRow())
-                    .accessibilityLabel("Togli \(book.singular) \(mark.verses), \(mark.kind)")
+                    .accessibilityLabel("Togli \(book.singular) \(mark.verses), \(entry.kind)")
                 }
                 .padding(.trailing, -13)
             }
-            NoteField(mark: mark, name: "\(book.singular) \(mark.verses)", writing: $writing) { marks.write($0, on: mark.id) }
+            NoteField(id: entry.id, note: entry.note ?? "", name: "\(book.singular) \(mark.verses)", writing: $writing) {
+                marks.write($0, on: Set(entry.marks.map(\.id)))
+            }
         }
         .padding(.horizontal, 20)
         .padding(.top, 4)
@@ -327,19 +330,19 @@ struct BookmarkPanel: View {
     }
 
     /// Asks when to be sent back to the passage.
-    private func clock(_ mark: Mark, _ name: String, _ text: String) -> some View {
-        let date = returns[mark.id].flatMap { $0 > .now ? $0 : nil }
+    private func clock(_ entry: Entry, _ name: String, _ text: String) -> some View {
+        let date = returns.filter { entry.holds($0.mark) && $0.date > .now }.map(\.date).min()
         let when = date?.formatted(Date.FormatStyle(locale: Locale(identifier: "it_IT")).weekday(.wide).day().month(.wide).hour().minute())
         return Menu {
             Section(when.map { "Ti avviso \($0)" } ?? "Ricordami di tornare qui") {
                 ForEach(Reminders.Wait.allCases, id: \.self) { wait in
-                    Button(wait.rawValue) { remind(mark, name, text, wait) }
+                    Button(wait.rawValue) { remind(entry, name, text, wait) }
                 }
             }
             if date != nil {
                 Button("Togli il promemoria", systemImage: "bell.slash", role: .destructive) {
-                    Reminders.forget(mark.id)
-                    returns[mark.id] = nil
+                    Reminders.forget(returns.map(\.mark).filter(entry.holds).map(\.id))
+                    returns.removeAll { entry.holds($0.mark) }
                 }
             }
         } label: {
@@ -350,17 +353,22 @@ struct BookmarkPanel: View {
                 .contentShape(.rect)
         }
         .menuOrder(.fixed)
+        // Without a style of its own the system lays a grey shape under it when buttons have to show their shape.
+        .menuStyle(.button)
+        .buttonStyle(PressedRow())
         .accessibilityLabel("Ricordami \(name)")
         .accessibilityValue(when ?? "")
     }
 
-    private func remind(_ mark: Mark, _ name: String, _ text: String, _ wait: Reminders.Wait) {
+    private func remind(_ entry: Entry, _ name: String, _ text: String, _ wait: Reminders.Wait) {
         Task {
             guard await Reminders.ask() else { return isRefused = true }
             let date = wait.date(from: .now)
-            guard let request = try? Reminders.request(for: mark, called: name, text: text, at: date),
+            guard let request = try? Reminders.request(for: entry.span, called: name, text: text, at: date),
                   (try? await UNUserNotificationCenter.current().add(request)) != nil else { return }
-            returns[mark.id] = date
+            Reminders.forget(returns.map(\.mark).filter { entry.holds($0) && $0.id != entry.id }.map(\.id))
+            returns.removeAll { entry.holds($0.mark) }
+            returns.append((entry.span, date))
             AccessibilityNotification.Announcement("Promemoria: \(wait.rawValue)").post()
         }
     }
@@ -375,19 +383,21 @@ struct BookmarkPanel: View {
 
 /// A line to write on. What is written is kept as soon as the hand leaves it.
 private struct NoteField: View {
-    let mark: Mark
+    let id: Mark.ID
+    let note: String
     let name: String
     var writing: FocusState<Mark.ID?>.Binding
     let write: (String) -> Void
     @State private var draft: String
     @Environment(\.scenePhase) private var phase
 
-    init(mark: Mark, name: String, writing: FocusState<Mark.ID?>.Binding, write: @escaping (String) -> Void) {
-        self.mark = mark
+    init(id: Mark.ID, note: String, name: String, writing: FocusState<Mark.ID?>.Binding, write: @escaping (String) -> Void) {
+        self.id = id
+        self.note = note
         self.name = name
         self.writing = writing
         self.write = write
-        _draft = State(initialValue: mark.note ?? "")
+        _draft = State(initialValue: note)
     }
 
     var body: some View {
@@ -396,17 +406,20 @@ private struct NoteField: View {
             .font(.custom("IowanOldStyle-Italic", size: 16, relativeTo: .body))
             .foregroundStyle(Color(BookText.ink))
             .tint(Color(BookText.accent))
-            .focused(writing, equals: mark.id)
+            .focused(writing, equals: id)
             .padding(.vertical, 10)
             .frame(minHeight: 44)
             .contentShape(.rect)
-            .onTapGesture { writing.wrappedValue = mark.id }
+            .onTapGesture { writing.wrappedValue = id }
             .accessibilityLabel("Nota su \(name)")
-            .onChange(of: writing.wrappedValue == mark.id) { _, here in if !here { write(draft) } }
-            .onChange(of: phase) { if phase != .active { write(draft) } }
-            .onChange(of: mark.note) { if writing.wrappedValue != mark.id { draft = mark.note ?? "" } }
-            .onDisappear { write(draft) }
+            .onChange(of: writing.wrappedValue == id) { _, here in if !here { save() } }
+            .onChange(of: phase) { if phase != .active { save() } }
+            .onChange(of: note) { if writing.wrappedValue != id { draft = note } }
+            .onDisappear { save() }
     }
+
+    /// Only what was changed by hand: the notes of several marks stay each on its own until then.
+    private func save() { if draft != note { write(draft) } }
 }
 
 private func iowan(_ size: CGFloat, bold: Bool = false) -> Font {

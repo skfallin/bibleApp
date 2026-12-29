@@ -22,14 +22,14 @@ struct NoteTests {
         let marks = scratchMarks(), one = mark(3016), two = mark(3017)
         marks.change(to: [one])
         marks.change(to: [one, two])
-        marks.write("  Da ricordare\n", on: one.id)
+        marks.write("  Da ricordare\n", on: [one.id])
         marks.undo()
         #expect(marks.all.count == 1 && marks.all[0].note == "Da ricordare")
         marks.change(to: [])
-        marks.write("Anche dopo", on: one.id)
+        marks.write("Anche dopo", on: [one.id])
         marks.undo()
         #expect(marks.all.first?.note == "Anche dopo")
-        marks.write(" ", on: one.id)
+        marks.write(" ", on: [one.id])
         #expect(marks.all[0].note == nil)
     }
 
@@ -58,10 +58,10 @@ struct RemovingTests {
     @Test func theEraserLeavesTheNote() {
         let marks = scratchMarks(), one = mark(3016), two = mark(3017)
         marks.change(to: [one, two])
-        marks.write("Nota", on: one.id)
+        marks.write("Nota", on: [one.id])
         marks.erase([one.id, two.id])
         #expect(marks.all.map(\.id) == [one.id] && marks.all[0].note == "Nota" && !marks.all[0].isDrawn)
-        let words = Passage(marks.all[0], width: 340, size: 17).text
+        let words = Passage(Entry([marks.all[0]]), width: 340, size: 17).text
         #expect(words.contains("Iddio"))
         marks.undo()
         #expect(marks.all.map(\.shape) == [.underline, .underline] && marks.all[0].note == "Nota")
@@ -119,9 +119,53 @@ struct PassageTests {
     @Test func thePieceShownHoldsTheMark() {
         // Late in the longest verse of the Bible.
         let late = Mark(version: .riveduta, book: "EST", start: Spot(verse: 8009, word: 60), end: Spot(verse: 8009, word: 61), shape: .circle, ink: .red)
-        let passage = Passage(late, width: 340, size: 17)
+        let passage = Passage(Entry([late]), width: 340, size: 17)
         let words = BookText.verses(Book.old.first { $0.code == "EST" }!, .riveduta)[7][8].split(separator: " ")
         #expect(passage.text.contains(words[60]) && passage.text.count < 300)
         #expect(passage.image.size.height < 17 * 1.6 * 6.5)
+    }
+}
+
+struct EntryTests {
+    @Test func whatIsOnTheSameVerseIsOnePassage() {
+        var line = Mark(version: .riveduta, book: "JOH", start: Spot(verse: 2017, word: 0), end: Spot(verse: 2017, word: 12), shape: .underline, ink: .red)
+        let ring = mark(2017, 8, .circle), page = mark(2017, 0, .page), next = mark(2018), other = mark(2017, 0, .underline, .diodati)
+        line.date = .distantPast
+        let entries = Entry.all([ring, next, page, line, other])
+        #expect(entries.count == 4)
+        #expect(entries.contains { Set($0.marks.map(\.id)) == [line.id, ring.id] && $0.id == line.id && $0.kind == "Sottolineato, Cerchiato" })
+        // A mark over both verses makes them one.
+        let long = Mark(version: .riveduta, book: "JOH", start: Spot(verse: 2017, word: 3), end: Spot(verse: 2018, word: 2), shape: .highlight, ink: .red)
+        let whole = Entry.all([next, ring, long, line])
+        #expect(whole.count == 1 && whole[0].span.verses == "2,17-18" && whole[0].id == line.id)
+    }
+
+    @Test func thePassageHasOneNote() {
+        let marks = scratchMarks(), one = mark(2017), two = mark(2017, 5, .circle)
+        marks.change(to: [one, two])
+        marks.write("Prima", on: [one.id])
+        marks.write("Seconda", on: [two.id])
+        #expect(Entry(marks.all).note == "Prima\nSeconda")
+        marks.write("Insieme", on: [one.id, two.id])
+        #expect(marks.all.map(\.note) == ["Insieme", nil])
+        // The mark that holds it is erased: the passage still has it.
+        marks.erase([one.id])
+        #expect(Entry.all(marks.all).map(\.note) == ["Insieme"])
+        marks.remove(Set(marks.all.map(\.id)))
+        #expect(marks.all.isEmpty && marks.removals == 1)
+        marks.undo()
+        #expect(marks.all.count == 2)
+    }
+
+    @Test func everyMarkOfThePassageIsSeen() {
+        let first = mark(8009, 2, .underline, book: "EST"), late = mark(8009, 60, .circle, book: "EST")
+        let words = BookText.verses(Book.old.first { $0.code == "EST" }!, .riveduta)[7][8].split(separator: " ")
+        let text = Passage(Entry([first, late]), width: 340, size: 17).text
+        #expect(text.contains(words[2]) && text.contains(words[60]), "\(words[2]) \(words[60]) in \(text)")
+    }
+
+    @Test func aReminderOutlivesTheMarkItWasSetOn() {
+        let ring = mark(2017, 8, .circle), line = mark(2017)
+        #expect(Entry([line]).holds(ring) && !Entry([mark(2018)]).holds(ring) && !Entry([mark(2017, 0, .page)]).holds(ring))
     }
 }

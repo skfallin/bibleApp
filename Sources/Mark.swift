@@ -55,6 +55,12 @@ nonisolated struct Mark: Codable, Identifiable, Equatable, Sendable {
         return start.verse...end.verse ~= there
     }
 
+    /// Whether the two are on the same verse. A page kept whole stands by itself.
+    func meets(_ other: Mark) -> Bool {
+        shape != .page && other.shape != .page && version == other.version && book == other.book
+            && start.verse <= other.end.verse && other.start.verse <= end.verse
+    }
+
     /// How it shows in another version: the words differ, so it takes the whole of its verses among these.
     func echo(on verses: [Int], in open: Version) -> Mark? {
         let here = verses.filter { falls(on: $0, in: open) }
@@ -79,6 +85,38 @@ nonisolated struct Mark: Codable, Identifiable, Equatable, Sendable {
         mark.strokes = []
         return mark
     }
+}
+
+/// A row of the bookmark: everything marked on the same verses, a ring and the line under its sentence, is one passage.
+nonisolated struct Entry: Identifiable {
+    /// The oldest first.
+    let marks: [Mark]
+    /// The oldest mark, over all the verses.
+    let span: Mark
+
+    var id: Mark.ID { span.id }
+    var note: String? { marks.reduce(nil) { Mark.joined($0, $1.note) } }
+    var kind: String { marks.map(\.kind).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.joined(separator: ", ") }
+
+    init(_ marks: [Mark]) {
+        self.marks = marks.sorted { ($0.date, $0.id.uuidString) < ($1.date, $1.id.uuidString) }
+        var span = self.marks[0]
+        span.start = marks.map(\.start).min()!
+        span.end = marks.map(\.end).max()!
+        self.span = span
+    }
+
+    /// Those of one book, in its order.
+    static func all(_ marks: [Mark]) -> [Entry] {
+        marks.sorted { $0.start < $1.start }.reduce(into: [Entry]()) { all, mark in
+            if let i = all.firstIndex(where: { $0.span.meets(mark) }) { all[i] = Entry(all[i].marks + [mark]) }
+            else { all.append(Entry([mark])) }
+        }
+        .sorted { ($0.span.start, $0.span.date) < ($1.span.start, $1.span.date) }
+    }
+
+    /// Whether this mark, perhaps erased since, was of this passage.
+    func holds(_ mark: Mark) -> Bool { marks.contains { $0.id == mark.id || $0.meets(mark) } }
 }
 
 nonisolated extension Int {
@@ -175,14 +213,16 @@ nonisolated extension Int {
         save()
     }
 
-    /// Not a step to take back, and no step taken back loses it.
-    func write(_ note: String, on id: Mark.ID) {
+    /// One note for all of them. Not a step to take back, and no step taken back loses it.
+    func write(_ note: String, on ids: Set<Mark.ID>) {
         let note = note.trimmingCharacters(in: .whitespacesAndNewlines)
         func noted(_ marks: [Mark]) -> [Mark] {
-            marks.map { mark in
-                guard mark.id == id else { return mark }
+            let these = marks.filter { ids.contains($0.id) }
+            let holder = these.first { $0.note != nil } ?? these.first
+            return marks.map { mark in
+                guard ids.contains(mark.id) else { return mark }
                 var mark = mark
-                mark.note = note.isEmpty ? nil : note
+                mark.note = note.isEmpty || mark.id != holder?.id ? nil : note
                 return mark
             }
         }

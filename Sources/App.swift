@@ -38,8 +38,8 @@ struct BibbiaApp: App {
                         cloud.leave()
                         // Not as soon as a mark is taken out: it can still be put back.
                         if marks.isLoaded {
-                            let ids = Set(marks.all.map(\.id))
-                            Task { await Reminders.keep(ids) }
+                            let all = marks.all
+                            Task { await Reminders.keep(all) }
                         }
                     }
                     guard phase == .active else { return }

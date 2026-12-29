@@ -104,25 +104,24 @@ nonisolated enum Reminders {
         return try? JSONDecoder().decode(Mark.self, from: data)
     }
 
-    static func forget(_ id: Mark.ID) {
-        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [passage + id.uuidString])
+    static func forget(_ ids: [Mark.ID]) {
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ids.map { passage + $0.uuidString })
     }
 
     /// When each passage comes back.
-    static var passages: [Mark.ID: Date] {
+    static var passages: [(mark: Mark, date: Date)] {
         get async {
-            var all: [Mark.ID: Date] = [:]
-            for request in await UNUserNotificationCenter.current().pendingNotificationRequests() where request.identifier.hasPrefix(passage) {
-                guard let id = UUID(uuidString: String(request.identifier.dropFirst(passage.count))) else { continue }
-                all[id] = (request.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate()
+            await UNUserNotificationCenter.current().pendingNotificationRequests().compactMap { request in
+                guard let mark = mark(in: request),
+                      let date = (request.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate() else { return nil }
+                return (mark, date)
             }
-            return all
         }
     }
 
-    /// Drops those of the marks that are gone.
-    static func keep(_ ids: Set<Mark.ID>) async {
-        for id in await passages.keys where !ids.contains(id) { forget(id) }
+    /// Drops those of the passages where no mark is left.
+    static func keep(_ marks: [Mark]) async {
+        forget(await passages.map(\.mark).filter { old in !marks.contains { $0.id == old.id || $0.meets(old) } }.map(\.id))
     }
 }
 

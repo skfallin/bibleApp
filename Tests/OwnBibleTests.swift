@@ -55,6 +55,6 @@ struct OwnBibleTests {
         #expect(Reader(defaults: defaults).version == (Version.nuova.isAvailable ? .nuova : .riveduta))
         let made = Mark(version: .nuova, book: "MAR", start: Spot(verse: 9051, word: 3), end: Spot(verse: 9051, word: 4), shape: .circle, ink: .red)
         #expect(made.inTheRiveduta.start.verse == 9050 && made.inTheRiveduta.shape == .underline)
-        #expect(!Passage(made, width: 300, size: 18).text.isEmpty)
+        #expect(!Passage(Entry([made]), width: 300, size: 18).text.isEmpty)
     }
 }
