@@ -205,7 +205,10 @@ final class BookView: MTKView {
                 anchor = focus(in: version)
             }
             fade {
+                let left = self.page
                 self.openAnchor()
+                // A new size or fold moves the page numbers too, but it is still the same place.
+                if jumped, self.page != left { self.marks.forgetPast() }
                 guard !asked || self.anchor == self.firstPlace else { return self.keepPlace() }
                 self.anchor = self.firstPlace
                 self.keepPlace()
@@ -330,6 +333,7 @@ final class BookView: MTKView {
             anchor = firstPlace
             focus = (middle, version)
             keepPlace()
+            marks.forgetPast()
         }
         accessibilityLabel = (page.page..<page.page + step).map(layout.text(of:)).joined(separator: "\n")
         tellMarks()

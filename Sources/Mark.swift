@@ -233,7 +233,7 @@ nonisolated extension Int {
         save()
     }
 
-    /// The pen has been put down: what is written stays.
+    /// The pen has been put down or the page turned: what is written stays.
     func forgetPast() {
         past = []
         removals = 0
