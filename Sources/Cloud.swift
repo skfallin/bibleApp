@@ -218,6 +218,7 @@ import UIKit
 
     func record(_ id: CKRecord.ID) -> CKRecord? {
         let data: Data?
+        var sheets: [UUID] = []
         if id == Self.profileID {
             data = try? JSONEncoder().encode(profile.person)
         } else {
@@ -225,11 +226,19 @@ import UIKit
             // Neither here nor there: undone before it was sent.
             guard mark != nil || UUID(uuidString: id.recordName).flatMap({ memory.marks[$0] }) != nil else { return nil }
             data = try? JSONEncoder().encode(mark)
+            sheets = mark?.sheets ?? []
+            // iCloud told of a page before handing it over: sent now, the mark would take it away from there.
+            guard sheets.allSatisfy(Sheets.isHere) else { return nil }
         }
         guard let data else { return nil }
         let record = memory.tags[id.recordName].flatMap(Self.record(from:))
             ?? CKRecord(recordType: id == Self.profileID ? "Profile" : "Mark", recordID: id)
         record.encryptedValues["data"] = data
+        if id != Self.profileID {
+            // Beside the mark, whose own data cannot go over 1 MB. iCloud encrypts files by itself.
+            record["sheets"] = sheets.isEmpty ? nil : sheets.map { CKAsset(fileURL: Sheets.file($0)) }
+            record["sheetNames"] = sheets.isEmpty ? nil : sheets.map(\.uuidString)
+        }
         return record
     }
 
@@ -247,6 +256,9 @@ import UIKit
                 memory.profile = server
             } else if let id = UUID(uuidString: record.recordID.recordName), let server = Self.content(Mark?.self, of: record),
                       server.map({ $0.isSound && $0.id == id }) ?? true {
+                for (name, sheet) in zip(record["sheetNames"] as? [String] ?? [], record["sheets"] as? [CKAsset] ?? []) {
+                    if let name = UUID(uuidString: name), let file = sheet.fileURL { Sheets.keep(file, as: name) }
+                }
                 now[id] = Mark.merging(now[id], memory.marks[id], server)
                 memory.marks[id] = server
             } else {
@@ -320,9 +332,12 @@ import UIKit
 extension Cloud: CKSyncEngineDelegate {
     func nextRecordZoneChangeBatch(
         _ context: CKSyncEngine.SendChangesContext, syncEngine: CKSyncEngine) async -> CKSyncEngine.RecordZoneChangeBatch? {
-        let due = Set(pending)
+        let due = Set(pending.filter {
+            guard case .saveRecord(let id) = $0 else { return true }
+            return record(id) != nil
+        })
         let queue = syncEngine.state.pendingRecordZoneChanges.filter { context.options.scope.contains($0) }
-        // Undone, or sent, since it was queued.
+        // Undone, or sent, since it was queued, or with a page still to come.
         syncEngine.state.remove(pendingRecordZoneChanges: queue.filter { !due.contains($0) })
         return await CKSyncEngine.RecordZoneChangeBatch(pendingChanges: queue.filter(due.contains)) { await self.record($0) }
     }
@@ -446,7 +461,7 @@ nonisolated extension Mark {
         guard let local, let server else { return local ?? server }
         func bare(_ mark: Mark) -> Mark {
             var mark = mark
-            mark.note = nil
+            (mark.note, mark.sheets) = (nil, nil)
             return mark
         }
         var merged = pick(bare(local), base.map(bare), bare(server))
@@ -457,7 +472,16 @@ nonisolated extension Mark {
         } else {
             merged.note = joined(server.note, local.note)
         }
+        // Names never change what they stand for: each side's own stay, and what one of them took out goes.
+        let known = Set(base?.sheets ?? []), here = local.sheets ?? [], there = server.sheets ?? []
+        let sheets = there.filter { here.contains($0) || !known.contains($0) } + here.filter { !there.contains($0) && !known.contains($0) }
+        merged.sheets = sheets.isEmpty ? nil : sheets
         return merged
+    }
+
+    static func joined(_ first: [UUID]?, _ second: [UUID]?) -> [UUID]? {
+        guard let first, let second else { return first ?? second }
+        return first + second.filter { !first.contains($0) }
     }
 
     /// Both notes, once each.

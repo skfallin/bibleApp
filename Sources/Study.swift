@@ -57,14 +57,14 @@ import SwiftUI
 
     func cut() { isCut = isOpen }
 
-    func close(lingering time: Duration = .milliseconds(700)) {
+    func close(lingering time: Duration = .milliseconds(2800)) {
         guard isOpen else { return }
         isOpen = false
         isCut = false
         spot = nil
         origin = nil
         light()
-        // Long enough for the page to take back the whole screen with the verse still in sight.
+        // The page takes half a second to get the whole screen back: the verse stays in sight for two more.
         isLingering = true
         lingering = Task {
             try? await Task.sleep(for: time)

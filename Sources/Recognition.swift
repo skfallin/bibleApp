@@ -123,6 +123,7 @@ nonisolated enum Recognition {
             } }
             whole.date = max(whole.date, new.date)
             whole.note = Mark.joined(whole.note, new.note)
+            whole.sheets = Mark.joined(whole.sheets, new.sheets)
             return marks + [whole]
         }
         let order = Dictionary(words.enumerated().map { ($1.spot, $0) }, uniquingKeysWith: { $1 })
@@ -135,6 +136,7 @@ nonisolated enum Recognition {
         }
         func absorb(_ old: Mark) -> Bool {
             new.note = Mark.joined(old.note, new.note)
+            new.sheets = Mark.joined(old.sheets, new.sheets)
             return true
         }
         marks.removeAll { old in

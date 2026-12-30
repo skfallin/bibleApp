@@ -167,8 +167,11 @@ final class BookView: MTKView {
             dissolve()
         }
         show(marks: visibleMarks)
-        if studied != nil, study?.shown == nil, turn == nil { fade { self.showStop() } }
-        else if stop != reader.stop || studied != study?.shown || lit != study?.lit { showStop() }
+        if studied != nil, study?.shown == nil, turn == nil {
+            // The shade leaves slowly: what is on the screen now melts into the page without it.
+            dissolve(over: 0.9)
+            showStop()
+        } else if stop != reader.stop || studied != study?.shown || lit != study?.lit { showStop() }
         makeRoom()
         if closeness != reader.zoom {
             closeness = reader.zoom
@@ -219,14 +222,14 @@ final class BookView: MTKView {
     }
 
     /// Called while the page still has its old size: what it shows melts into the new one as the study comes or goes.
-    private func dissolve() {
+    private func dissolve(over time: TimeInterval = 0.5) {
         let old = snapshotView(afterScreenUpdates: false)
         veil?.removeFromSuperview()
         guard let old else { return }
         veil = old
         old.isUserInteractionEnabled = false
         UIView.performWithoutAnimation { addSubview(old) }
-        UIView.animate(withDuration: 0.5, delay: 0, options: .curveEaseInOut) { old.alpha = 0 } completion: { _ in old.removeFromSuperview() }
+        UIView.animate(withDuration: time, delay: 0, options: .curveEaseInOut) { old.alpha = 0 } completion: { _ in old.removeFromSuperview() }
     }
 
     /// The study takes half of the screen, the right or the lower one. A long book takes a moment to fit in what is left.
@@ -517,7 +520,7 @@ final class BookView: MTKView {
         // Notes and saved pages leave nothing on the paper.
         let new = marks.filter(\.isDrawn).map { mark in
             var mark = mark
-            mark.note = nil
+            (mark.note, mark.sheets) = (nil, nil)
             return mark
         }
         guard new != shown else { return }
@@ -827,6 +830,8 @@ final class BookView: MTKView {
         // Hands closing the device keep touching the screen after the app has been told to leave.
         if let state = window?.windowScene?.activationState, state != .foregroundActive { return }
         stopHolding()
+        // A still picture of the page must not lie over one that moves.
+        veil?.removeFromSuperview()
         let present = event?.allTouches?.filter { $0.phase != .ended && $0.phase != .cancelled } ?? touches
         resting.formIntersection(present)
         if let pencil = touches.first(where: { $0.type == .pencil }) {

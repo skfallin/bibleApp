@@ -17,6 +17,8 @@ struct BibbiaApp: App {
         Look.now = reader.look
         _reader = State(initialValue: reader)
         let marks = Marks(), profile = Profile()
+        // Of marks that could not be read, the pages are not to be thrown away.
+        if marks.isLoaded, marks.wasFound { Sheets.sweep(keeping: marks.all) }
         let cloud = Cloud(marks: marks, profile: profile)
         _marks = State(initialValue: marks)
         _profile = State(initialValue: profile)

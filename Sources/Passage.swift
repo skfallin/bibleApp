@@ -13,18 +13,19 @@ final class Passage {
     }()
     private static var read: (book: String, version: Version, verses: [[String]])?
 
-    static func of(_ entry: Entry, width: CGFloat, size: CGFloat) -> Passage {
+    static func of(_ entry: Entry, width: CGFloat, size: CGFloat, whole: Bool = false) -> Passage {
         // Drawing more next to a mark changes it without changing its name.
         let marks = entry.marks.map { "\($0.id) \($0.shape) \($0.side?.rawValue ?? "") \($0.date.timeIntervalSince1970) \($0.start) \($0.end)" }.joined(separator: " ")
-        let key = "\(marks) \(width) \(size) \(Look.now) \(entry.span.version.isAvailable)" as NSString
+        let key = "\(marks) \(width) \(size) \(Look.now) \(entry.span.version.isAvailable) \(whole)" as NSString
         if let passage = made.object(forKey: key) { return passage }
-        let passage = Passage(entry, width: width, size: size)
+        let passage = Passage(entry, width: width, size: size, whole: whole)
         let pixels = passage.image.size.width * passage.image.size.height * passage.image.scale * passage.image.scale
         made.setObject(passage, forKey: key, cost: Int(pixels) * 4)
         return passage
     }
 
-    init(_ entry: Entry, width: CGFloat, size: CGFloat) {
+    /// `whole`: all of the verses, unless they are very long.
+    init(_ entry: Entry, width: CGFloat, size: CGFloat, whole: Bool = false) {
         // Made on a Bible that is not on this iPhone: the same verses in the Riveduta.
         let isElsewhere = !entry.span.version.isAvailable
         let mark = isElsewhere ? entry.span.inTheRiveduta : entry.span
@@ -65,9 +66,10 @@ final class Passage {
         func touched(_ box: CGRect) -> [Int] { lines.indices.filter { lines[$0].top < box.maxY && lines[$0].top + size > box.minY } }
         let rows = mark.shape == .page ? [] : boxes.map(touched)
         // A line before the marks and one after them. A long one is cut short, but each has to be seen.
-        let first = max(0, (rows.compactMap(\.first).min() ?? 0) - 1)
+        let isWhole = whole && mark.shape != .page && lines.count <= 14
+        let first = isWhole ? 0 : max(0, (rows.compactMap(\.first).min() ?? 0) - 1)
         let most = max(first + 4, (rows.compactMap(\.first).max() ?? 0) + 1)
-        let last = min(lines.count - 1, max(first + 2, min((rows.compactMap(\.last).max() ?? 0) + 1, most)))
+        let last = isWhole ? lines.count - 1 : min(lines.count - 1, max(first + 2, min((rows.compactMap(\.last).max() ?? 0) + 1, most)))
         // A wide loop on the first line needs room above it, one on the last below.
         let around = mark.shape == .page ? CGRect(x: 0, y: lines[first].top, width: 0, height: 0) : box.insetBy(dx: 0, dy: -size * 0.2)
         let top = min(lines[first].top - edge, max(around.minY, lines[first].top - size * 2))

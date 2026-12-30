@@ -76,7 +76,7 @@ Bibbia was made for iPhone Duo. Unfold the phone and you have an open book in yo
 * **Only the versions you want.** Your profile says what each version is, and you can hide the ones you do not read.
 * **A pen that knows the text.** Circle, underline or highlight with a finger or Apple Pencil. The stroke snaps to the words, follows them when the text size changes, and the verse stays marked in the other versions too.
 * **Your page, your way.** Six typefaces, seven text sizes, line spacing, and six papers: three light, three dark. The words of Jesus can be red or blue.
-* **Your place, kept.** Mark the verse where you stopped, and add bookmarks with notes.
+* **Your place, kept.** Mark the verse where you stopped, and add bookmarks, each with a page of notes to draw and write on.
 * **A gentle habit.** A daily goal in minutes or chapters, a streak that forgives rest days, nine wax seals to earn, and reminders if you want them.
 
 The app's interface is in Italian. This README gives button names as they appear, with a translation.
@@ -160,7 +160,7 @@ Four round buttons sit beside the page on an open Duo and below it on an upright
 
 | Button | What it does |
 | --- | --- |
-| **Segnalibro** (Bookmark) | Goes back to your place, and keeps bookmarks and their notes. The clock beside each one sends a notification to bring you back to it, from ten minutes to a month later |
+| **Segnalibro** (Bookmark) | Goes back to your place, and keeps bookmarks and their notes. A note is a page with the verse at the top, as you marked it: draw with a finger, add text and shapes, and move them where you like. The arrows at the top put them in the order of the Bible or by the day you marked them. The clock beside each one sends a notification to bring you back to it, from ten minutes to a month later |
 | **Versione** (Version, shown as **Aa**) | Tap to change version. Hold to change typeface, size, spacing, paper, the colour of the words of Jesus and zoom |
 | **Penna** (Pen) | Opens the pen, the highlighter and the eraser |
 | **Indice** (Index) | Opens the books and chapters, and your profile |

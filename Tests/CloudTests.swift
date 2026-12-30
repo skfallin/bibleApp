@@ -117,31 +117,33 @@ struct CloudTests {
         #expect(new.profile.person.habit.seconds == [100: 700, 200: 700])
     }
 
-    @Test func changesAndRemovalsReachTheOthers() {
+    @Test func changesAndRemovalsReachTheOthers() throws {
         let server = Server(), a = Phone(), b = Phone()
         let one = mark(3016), two = mark(3018)
         a.marks.change(to: [one, two])
         server.sync(a)
         server.sync(b)
         a.marks.remove([one.id])
-        b.marks.write("Da B", on: [two.id])
+        let sheet = try Sheets.keep(Data("Da B".utf8))
+        b.marks.write(sheet, for: Entry([two]), replacing: [])
         server.sync(a)
         server.sync(b)
         server.sync(a)
-        #expect(a.marks.all == b.marks.all && a.marks.all.map(\.note) == ["Da B"])
+        #expect(a.marks.all == b.marks.all && a.marks.all.map(\.sheets) == [[sheet]])
     }
 
-    @Test func aNoteWrittenElsewhereOutlivesTheRemoval() {
+    @Test func aNoteWrittenElsewhereOutlivesTheRemoval() throws {
         let server = Server(), a = Phone(), b = Phone(), one = mark(3016)
         a.marks.change(to: [one])
         server.sync(a)
         server.sync(b)
-        b.marks.write("Importante", on: [one.id])
+        let sheet = try Sheets.keep(Data("Da B".utf8))
+        b.marks.write(sheet, for: Entry([one]), replacing: [])
         a.marks.remove([one.id])
         server.sync(a)
         server.sync(b)
         server.sync(a)
-        #expect(a.marks.all.map(\.note) == ["Importante"] && a.marks.all == b.marks.all)
+        #expect(a.marks.all.map(\.sheets) == [[sheet]] && a.marks.all == b.marks.all)
     }
 
     @Test func aRemovalNeverReachesICloudUnseen() throws {
@@ -149,13 +151,14 @@ struct CloudTests {
         a.marks.change(to: [one])
         server.sync(a)
         server.sync(b)
-        b.marks.write("Importante", on: [one.id])
+        let sheet = try Sheets.keep(Data("Da B".utf8))
+        b.marks.write(sheet, for: Entry([one]), replacing: [])
         server.sync(b)
         a.marks.remove([one.id])
         // A save, which iCloud turns down when the record has changed, and never a deletion.
         #expect(a.cloud.pending == [.saveRecord(id)] && a.cloud.record(id) != nil)
         a.cloud.receive([try #require(server.records[id])])
-        #expect(a.marks.all.map(\.note) == ["Importante"] && a.cloud.pending.isEmpty)
+        #expect(a.marks.all.map(\.sheets) == [[sheet]] && a.cloud.pending.isEmpty)
     }
 
     @Test func aMarkTakenOutCanComeBack() {
@@ -272,6 +275,34 @@ struct CloudTests {
         let merged = Mark.merging(local, base, server)
         #expect(merged?.note == "Là\nQui" && merged?.ink == .blue)
         #expect(Mark.merging(merged, server, server) == merged)
+    }
+
+    @Test func pagesWrittenOnBothSidesAreBothKept() {
+        let old = UUID(), here = UUID(), there = UUID()
+        var base = mark(3016)
+        base.sheets = [old]
+        var local = base, server = base
+        local.sheets = [here]
+        #expect(Mark.merging(local, base, server)?.sheets == [here])
+        server.sheets = [there]
+        #expect(Mark.merging(local, base, server)?.sheets == [there, here])
+        local.sheets = nil
+        #expect(Mark.merging(local, base, server)?.sheets == [there])
+    }
+
+    @Test func aPageTravelsAsAFileAndWaitsForIt() throws {
+        let phone = Phone(), sheet = try Sheets.keep(Data("Pagina".utf8)), away = UUID()
+        var one = mark(3016)
+        one.sheets = [sheet]
+        phone.marks.change(to: [one])
+        let record = try #require(phone.cloud.record(Cloud.id(one.id)))
+        #expect((record["sheets"] as? [CKAsset])?.count == 1)
+        record["sheetNames"] = [away.uuidString]
+        phone.cloud.receive([record])
+        #expect(try Data(contentsOf: Sheets.file(away)) == Data("Pagina".utf8))
+        one.sheets = [UUID()]
+        phone.marks.change(to: [one])
+        #expect(phone.cloud.record(Cloud.id(one.id)) == nil)
     }
 
     @Test func aGoalChangedOnOnePhoneStaysChanged() {

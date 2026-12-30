@@ -31,7 +31,12 @@ nonisolated struct Mark: Codable, Identifiable, Equatable, Sendable {
     /// Free drawings only: in a margin or over the words. Nil in those of older builds, which did not say.
     var side: Side?
     var date = Date()
+    /// What was written before notes had a page. It goes on the page the next time that is changed.
     var note: String?
+    /// The page of notes, see `Sheets`. More than one when two devices each wrote their own: opened, they become one.
+    var sheets: [UUID]?
+
+    var isNoted: Bool { note != nil || sheets != nil }
 
     var kind: String {
         switch shape {
@@ -125,7 +130,11 @@ nonisolated struct Entry: Identifiable {
     let span: Mark
 
     var id: Mark.ID { span.id }
+    /// When something was last marked here.
+    var date: Date { marks[marks.count - 1].date }
     var note: String? { marks.reduce(nil) { Mark.joined($0, $1.note) } }
+    var sheets: [UUID] { marks.reduce(nil) { Mark.joined($0, $1.sheets) } ?? [] }
+    var isNoted: Bool { marks.contains(where: \.isNoted) }
     var kind: String { marks.map(\.kind).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.joined(separator: ", ") }
 
     init(_ marks: [Mark]) {
@@ -235,7 +244,7 @@ nonisolated extension Int {
     func erase(_ ids: Set<Mark.ID>) {
         change(to: all.compactMap { mark in
             guard ids.contains(mark.id) else { return mark }
-            guard mark.note != nil else { return nil }
+            guard mark.isNoted else { return nil }
             var mark = mark
             mark.shape = .note
             mark.strokes = []
@@ -250,21 +259,28 @@ nonisolated extension Int {
         save()
     }
 
-    /// One note for all of them. Not a step to take back, and no step taken back loses it.
-    func write(_ note: String, on ids: Set<Mark.ID>) {
-        let note = note.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// The page of a passage, or nil for an empty one, in place of these and of the notes it had when it was opened.
+    /// What came from another device in the meantime stays. Not a step to take back, and no step taken back loses it.
+    func write(_ sheet: UUID?, for entry: Entry, replacing old: [UUID]) {
+        let ids = Set(entry.marks.map(\.id)), notes = Set(entry.marks.compactMap(\.note))
         func noted(_ marks: [Mark]) -> [Mark] {
-            let these = marks.filter { ids.contains($0.id) }
-            let holder = these.first { $0.note != nil } ?? these.first
-            return marks.map { mark in
-                guard ids.contains(mark.id) else { return mark }
-                var mark = mark
-                mark.note = note.isEmpty || mark.id != holder?.id ? nil : note
-                return mark
+            var marks = marks
+            for i in marks.indices where ids.contains(marks[i].id) {
+                let left = (marks[i].sheets ?? []).filter { !old.contains($0) }
+                marks[i].sheets = left.isEmpty ? nil : left
+                if let note = marks[i].note, notes.contains(note) { marks[i].note = nil }
             }
+            if let sheet, let i = marks.firstIndex(where: { ids.contains($0.id) }) { marks[i].sheets = [sheet] + (marks[i].sheets ?? []) }
+            return marks
         }
         past = past.map(noted)
-        let new = noted(all)
+        var new = noted(all)
+        if let sheet, !new.contains(where: { ids.contains($0.id) }) {
+            // Taken out elsewhere while it was being written on.
+            var mark = entry.span
+            (mark.shape, mark.strokes, mark.note, mark.sheets) = (mark.shape == .page ? .page : .note, [], nil, [sheet])
+            new.append(mark)
+        }
         guard new != all else { return }
         all = new
         save()
