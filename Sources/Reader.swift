@@ -100,7 +100,7 @@ import Foundation
 }
 
 /// A verse to come back to, with the number it has in the version it was chosen in.
-struct Stop: Codable, Equatable {
+nonisolated struct Stop: Codable, Equatable {
     var version: Version
     var book: String
     var verse: Int

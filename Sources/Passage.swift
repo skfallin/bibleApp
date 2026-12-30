@@ -83,7 +83,7 @@ final class Passage {
             // Felt tip goes under the ink.
             for felt in [true, false] {
                 for mark in marks where (mark.shape == .highlight) == felt {
-                    MarkDrawing.paint(mark, words: words, width: width, echo: isElsewhere, clear: true, on: look.paper)
+                    MarkDrawing.paint(mark, words: words, width: width, clear: true, on: look.paper)
                 }
             }
             context.restoreGState()

@@ -71,9 +71,36 @@ nonisolated struct Mark: Codable, Identifiable, Equatable, Sendable {
         var echo = self
         echo.start = Spot(verse: first, word: 0)
         echo.end = Spot(verse: last, word: .max)
-        echo.shape = shape == .highlight ? .highlight : .underline
+        echo.shape = look
         echo.strokes = []
         return echo
+    }
+
+    /// What it looks like in another version: felt tip stays felt tip, the rest is a line.
+    private var look: Shape { shape == .highlight ? .highlight : .underline }
+
+    /// The marks made in other versions, as they show on these verses. A verse that already has one like it, made
+    /// here or in a third version, does not get a second: the latest shows.
+    static func echoes(of marks: [Mark], on verses: [Int], in open: Version) -> [Mark] {
+        var covered: [Shape: Set<Int>] = [:]
+        for mark in marks where mark.version == open && (mark.shape == .underline || mark.shape == .highlight) {
+            covered[mark.look, default: []].formUnion(verses.filter { mark.falls(on: $0, in: open) })
+        }
+        return marks.filter { $0.version != open && $0.isDrawn }.sorted { $0.date > $1.date }.flatMap { mark in
+            let taken = covered[mark.look] ?? []
+            covered[mark.look, default: []].formUnion(verses.filter { mark.falls(on: $0, in: open) })
+            return verses.split { taken.contains($0) }.compactMap { mark.echo(on: Array($0), in: open) }
+        }
+    }
+
+    /// What goes with a mark when it is erased: those of other versions hidden under it, which would come up in its place.
+    func twins(among marks: [Mark], on verses: [Int], in open: Version) -> [Mark] {
+        guard shape == .underline || shape == .highlight else { return [] }
+        return marks.filter { mark in
+            guard mark.version != open, mark.isDrawn, mark.look == shape else { return false }
+            let there = verses.filter { mark.falls(on: $0, in: open) }
+            return !there.isEmpty && there.allSatisfy { start.verse...end.verse ~= $0 }
+        }
     }
 
     /// For a mark made on a Bible that is not here. All of its verses, as in an echo.

@@ -168,7 +168,7 @@ Four round buttons sit beside the page on an open Duo and below it on an upright
 * **Turn the page:** drag across it.
 * **Zoom:** pinch. Double tap to go back to the full page.
 * **Mark where you stopped:** hold a verse and choose **Segna qui** (Mark here).
-* **Study a verse:** hold it and choose **Studia** (Study). The screen splits: the Bible on one half, the Greek or Hebrew words of the verse on the other. Tap a word for its meaning in Italian and the other verses where it occurs. Change version with **Aa** and the verse stays shaded; tap another verse to study that one. Tap a word in the Bible text to light the Greek or Hebrew word it translates; when the match is not sure, the app says so. **Fine** (Done) closes the study, and the verse stays shaded for a few seconds.
+* **Study a verse:** hold it and choose **Studia** (Study). The screen splits: the Bible on one half, the study on the other, in three tabs. **Confronta** (Compare) puts the verse in all your versions one under the other, with the words that differ highlighted. **Parole** (Words) shows its Greek or Hebrew words: tap one for its meaning in Italian and the other verses where it occurs, or tap a word in the Bible text to light it together with the word it translates; when the match is not sure, the app says so. **Altrove** (Elsewhere) lists the passages on the same theme: tap one to open it, and go back with one tap. Tap another verse to study that one. **Fine** (Done) closes the study and returns to the page you started from.
 
 ### Rebuild the Bible texts
 
@@ -189,6 +189,12 @@ The Greek and Hebrew words of the study are in `Resources/Study`, and their Ital
 ```sh
 python3 -I tools/studio.py FOLDER
 python3 tools/allinea.py
+```
+
+The passages on the same theme are in `Resources/Study/*-altrove.json`. To build them again, unzip the file from `https://www.openbible.info/labs/cross-references/` into a folder, and run:
+
+```sh
+python3 -I tools/altrove.py FOLDER
 ```
 
 Which words are spoken by Jesus is in `Resources/Study/jesus.json`, taken from the World English Bible. To build it again, unzip `engwebp_usfm.zip` from `https://ebible.org/Scriptures/` into a folder, and run:
@@ -259,7 +265,7 @@ Bug reports and ideas are welcome: [open an issue](https://github.com/skfallin/b
 
 Copyright (C) 2026 skfallin. The code is distributed under the GNU General Public License v3.0: you can use it and change it, but if you distribute an app based on it, you must publish its source code under the same license. See [`LICENSE`](LICENSE) for more information.
 
-Riveduta, Diodati and Bibbia della libertà are in the public domain. Nuova Traduzione Aperta and Bibbia Aperta are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), with attribution in [`CREDITS.md`](CREDITS.md) and in the app. The Greek and Hebrew words come from MACULA Greek and STEPBible.org, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The avatars are by another author, under the MIT License, in `Resources/Avatars/LICENSE.txt`.
+Riveduta, Diodati and Bibbia della libertà are in the public domain. Nuova Traduzione Aperta and Bibbia Aperta are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), with attribution in [`CREDITS.md`](CREDITS.md) and in the app. The Greek and Hebrew words come from MACULA Greek and STEPBible.org, and the related passages from OpenBible.info, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The avatars are by another author, under the MIT License, in `Resources/Avatars/LICENSE.txt`.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 

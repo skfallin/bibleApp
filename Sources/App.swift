@@ -95,7 +95,7 @@ private struct ReadingView: View {
                 if study.isOpen {
                     let side = column ? max(safe.leading, safe.trailing, BookView.column) : 26
                     StudyView(reader: reader, study: study, margins: EdgeInsets(
-                        top: beside ? max(safe.top, 24) : 4, leading: beside ? 34 : side, bottom: column ? 24 : max(safe.bottom, 12) + 64, trailing: side)) { study(nil) }
+                        top: beside ? max(safe.top, 24) : 4, leading: beside ? 34 : side, bottom: column ? 24 : max(safe.bottom, 12) + 64, trailing: side)) { withAnimation(sliding) { study.finish(reader) } }
                         .frame(width: half.width, height: half.height)
                         .overlay(alignment: beside ? .leading : .top) { crease(beside: beside) }
                         .frame(width: size.width, height: size.height, alignment: .bottomTrailing)

@@ -101,21 +101,19 @@ nonisolated enum MarkDrawing {
         return path
     }
 
-    /// An echo is a mark made in another version: a paler felt tip, or a dashed line.
-    static func paint(_ mark: Mark, words: [Word], width: CGFloat, echo: Bool = false, clear: Bool = false, on paper: Paper = .ivory) {
+    static func paint(_ mark: Mark, words: [Word], width: CGFloat, clear: Bool = false, on paper: Paper = .ivory) {
         let path = path(mark, words: words, width: width, clear: clear)
         guard !path.isEmpty, let size = words.first?.size, let context = UIGraphicsGetCurrentContext() else { return }
         if mark.shape == .highlight {
             context.saveGState()
             mark.ink.felt(on: paper).setFill()
-            path.fill(with: paper.isDark ? .screen : .multiply, alpha: echo ? 0.55 : 1)
+            path.fill(with: paper.isDark ? .screen : .multiply, alpha: 1)
             context.restoreGState()
         } else {
             mark.ink.colour(on: paper).setStroke()
             path.lineWidth = size * lineWidth
             path.lineCapStyle = .round
             path.lineJoinStyle = .round
-            if echo { path.setLineDash([size * 0.3, size * 0.3], count: 2, phase: 0) }
             path.stroke()
         }
     }

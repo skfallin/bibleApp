@@ -62,6 +62,7 @@ final class BookView: MTKView {
     var onStudy: (Stop?) -> Void = { _ in }
     /// The verse open there, softly shaded.
     private var studied: Stop?
+    private var lit: Study.Lit?
     private var isCut = false
     /// The page as it was before it changed size, on its way out.
     private var veil: UIView?
@@ -167,7 +168,7 @@ final class BookView: MTKView {
         }
         show(marks: visibleMarks)
         if studied != nil, study?.shown == nil, turn == nil { fade { self.showStop() } }
-        else if stop != reader.stop || studied != study?.shown { showStop() }
+        else if stop != reader.stop || studied != study?.shown || lit != study?.lit { showStop() }
         makeRoom()
         if closeness != reader.zoom {
             closeness = reader.zoom
@@ -421,18 +422,25 @@ final class BookView: MTKView {
             look.paper.accent.withAlphaComponent(0.14).setFill()
             for line in Self.lines(of: studied, in: words) { UIBezierPath(roundedRect: line, cornerRadius: 5).fill() }
         }
+        if let lit, lit.version == version, studied != nil {
+            look.paper.accent.withAlphaComponent(0.34).setFill()
+            for word in words where lit.spots.contains(word.spot) {
+                UIBezierPath(roundedRect: word.rect.insetBy(dx: -2, dy: -2), cornerRadius: 4).fill()
+            }
+        }
         let margin = layout.metrics.isLeft(id.page) ? layout.metrics.outer : layout.metrics.inner
         guard let first = words.first?.spot, let last = words.last?.spot else { return }
         let own = here.filter { $0.version == version && $0.start <= last && first <= $0.end }
         let verses = words.map(\.spot.verse).reduce(into: [Int]()) { if $0.last != $1 { $0.append($1) } }
-        let echoes = here.filter { $0.version != version }.compactMap { $0.echo(on: verses, in: version) }
+        let echoes = Mark.echoes(of: here, on: verses, in: version)
             .reduce([]) { Recognition.adding($1, to: $0, words: words) }
         // Felt tip goes under the ink.
         for felt in [true, false] {
-            for mark in echoes where (mark.shape == .highlight) == felt { MarkDrawing.paint(mark, words: words, width: width, echo: true, on: look.paper) }
+            for mark in echoes where (mark.shape == .highlight) == felt { MarkDrawing.paint(mark, words: words, width: width, on: look.paper) }
             for mark in own where (mark.shape == .highlight) == felt { MarkDrawing.paint(mark, words: words, width: width, on: look.paper) }
         }
-        let begun = Dictionary(grouping: echoes) { echo in words.firstIndex { $0.spot >= echo.start } ?? 0 }
+        // Also of those hidden under a mark made here.
+        let begun = Dictionary(grouping: here.filter { $0.version != version }.compactMap { $0.echo(on: verses, in: version) }) { echo in words.firstIndex { $0.spot >= echo.start } ?? 0 }
         for (i, marks) in begun {
             let versions = Version.allCases.filter { version in marks.contains { $0.version == version } }
             MarkDrawing.paintOrigins(versions, beside: words[i], margin: margin, on: look.paper)
@@ -533,6 +541,7 @@ final class BookView: MTKView {
     private func showStop() {
         stop = reader.stop
         studied = study?.shown
+        lit = study?.lit
         tellMarks()
         textures = [:]
         for id in sharp.keys { sharp[id] = render(id, scale: contentScaleFactor * 2) }
@@ -750,7 +759,9 @@ final class BookView: MTKView {
     private func draw(_ touches: [UITouch], ahead: [UITouch]) {
         guard var stroke else { return }
         let code = books[stroke.page.book].code
-        let mine = pen.tool == .eraser ? marks.all.filter { $0.version == version && $0.book == code } : []
+        let here = pen.tool == .eraser ? marks.all.filter { $0.book == code } : []
+        let verses = Set(stroke.words.map(\.spot.verse)).sorted()
+        let mine = here.filter { $0.version == version } + Mark.echoes(of: here, on: verses, in: version)
         for touch in touches {
             let last = stroke.points.last
             guard stroke.add(zoom.book(touch.preciseLocation(in: self))), pen.tool == .eraser, let p = stroke.points.last else { continue }
@@ -760,6 +771,7 @@ final class BookView: MTKView {
                 // With those this stroke has already taken: what was under them is safe until the next one.
                 if let mark = MarkDrawing.touched(mine, at: q, words: stroke.words, width: stroke.width, reach: Stroke.reach / zoom.scale) {
                     stroke.erased.insert(mark.id)
+                    stroke.erased.formUnion(mark.twins(among: here, on: verses, in: version).map(\.id))
                 }
             }
         }

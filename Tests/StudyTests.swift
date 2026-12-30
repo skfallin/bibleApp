@@ -84,6 +84,39 @@ struct StudyTests {
         #expect(study.shown == nil && study.verse == stop)
     }
 
+    @Test func theVersionsStandSideBySide() async throws {
+        let list = await Reading.all(of: Stop(version: .riveduta, book: "JON", verse: 2001), in: [.riveduta, .diodati], reading: .diodati)
+        #expect(list.map(\.version) == [.diodati, .riveduta] && list.map(\.number) == [2002, 2001])
+        #expect(list[0].words.filter(\.isNew).isEmpty)
+        let same = await Reading.all(of: Stop(version: .riveduta, book: "JOH", verse: 1001), in: [.riveduta, .diodati], reading: .riveduta)
+        let new = same[1].words.filter(\.isNew).map(\.text).joined(separator: " ")
+        #expect(!new.contains("Dio") && !new.contains("principio"))
+    }
+
+    @Test func aVerseHasOthersLikeIt() async throws {
+        let list = await Passages.about(Stop(version: .riveduta, book: "JOH", verse: 3016), in: .riveduta)
+        #expect(list.first?.name == "Romani 5:8" && list.contains { $0.name.hasPrefix("1 Giovanni 4:9-10") })
+        #expect(await Passages.about(Stop(version: .riveduta, book: "TOB", verse: 1001), in: .riveduta).isEmpty)
+        // Every book has its file, as long as the book itself.
+        for book in Version.riveduta.books {
+            let found: [[[Int]]] = StudyText.read("\(book.code)-altrove")
+            let chapters = BookText.verses(book, .riveduta).map(\.count)
+            #expect(found.map(\.count) == chapters)
+        }
+    }
+
+    @MainActor @Test func theStudyLeavesTheBookWhereItWas() throws {
+        let reader = Reader(defaults: try #require(UserDefaults(suiteName: UUID().uuidString))), study = Study()
+        let start = Place(book: "JOH", verse: 3010)
+        reader.place = start
+        reader.visible = 3010...3020
+        study.open(Stop(version: reader.version, book: "JOH", verse: 3016))
+        study.open(Use(id: 0, book: "ROM", verse: 5008, name: "", text: ""), reader: reader)
+        #expect(reader.place.book == "ROM" && study.origin?.verse.verse == 3016)
+        study.finish(reader)
+        #expect(reader.place == start && study.shown == nil && study.lit == nil)
+    }
+
     @MainActor @Test func aWordOnThePageLightsItsOriginal() async throws {
         let study = Study(), john = try #require(Version.riveduta.books.first { $0.code == "JOH" })
         let genesis = try #require(Version.riveduta.books.first { $0.code == "GEN" })
@@ -99,9 +132,10 @@ struct StudyTests {
         #expect(study.verse.verse == 3002 && study.word == nil)
         #expect(try await tap("Maestro", 3002, john) == "ῥαββί")
         #expect(try await tap("notte", 3002, john) == "νύξ")
+        #expect(study.tab == .words && study.lit?.spots.count == 1)
         // In Greek there is no verb here.
         #expect(try await tap("sei", 3002, john) == nil)
-        #expect(study.missed == "sei")
+        #expect(study.missed == "sei" && study.lit?.spots.count == 1)
         #expect(try await tap("sei", 3002, john, .nta) == nil)
         study.pick(1)
         #expect(study.found == nil && study.missed == nil)

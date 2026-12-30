@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The half of the screen beside or under the page: a verse word by word, then the word picked in it.
+/// The half of the screen beside or under the page: a verse in every version, word by word, and beside others like it.
 struct StudyView: View {
     /// A panel this low shows one thing at a time.
     private static let low: CGFloat = 500
@@ -9,6 +9,9 @@ struct StudyView: View {
     let study: Study
     let margins: EdgeInsets
     let close: () -> Void
+    @State private var readings: [Reading] = []
+    /// Nil while they are being read.
+    @State private var passages: [Use]?
     @State private var verseHeight: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -20,12 +23,20 @@ struct StudyView: View {
                     .padding(.top, margins.top)
                     .padding(.leading, margins.leading)
                     .padding(.trailing, margins.trailing - 12)
-                if !(isLow && study.word != nil) {
-                    verse
-                        .frame(maxHeight: study.word == nil ? .infinity : min(verseHeight, geometry.size.height * 0.42))
-                        .transition(.opacity)
+                if let origin = study.origin { back(to: origin.verse) }
+                if !(isLow && isPicking) {
+                    tabs
+                    Group {
+                        switch study.tab {
+                        case .compare: compare
+                        case .words: verse
+                        case .elsewhere: elsewhere
+                        }
+                    }
+                    .frame(maxHeight: isPicking ? min(verseHeight, geometry.size.height * 0.42) : .infinity)
+                    .transition(.opacity)
                 }
-                if let word = study.word, let text = study.text, let lexicon = study.lexicon, study.words.indices.contains(word) {
+                if isPicking, let word = study.word, let text = study.text, let lexicon = study.lexicon, study.words.indices.contains(word) {
                     WordCard(reader: reader, study: study, text: text, lexicon: lexicon, form: study.words[word], margins: margins) { pick(nil) }
                         .id(text.lemma[study.words[word]])
                         .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
@@ -37,8 +48,139 @@ struct StudyView: View {
         .background(Color(Look.now.paper.page))
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .task(id: study.verse.book) { await study.load() }
+        .task(id: Asked(verse: study.verse, version: reader.version, versions: reader.versions)) {
+            let verse = study.verse, version = reader.version, versions = reader.versions
+            passages = nil
+            async let found = Passages.about(verse, in: version)
+            let read = await Reading.all(of: verse, in: versions, reading: version)
+            guard !Task.isCancelled else { return }
+            readings = read
+            let list = await found
+            if !Task.isCancelled { passages = list }
+        }
+        .onChange(of: reader.version) { study.light(in: reader.version) }
         .accessibilityElement(children: .contain)
         .accessibilityAction(.escape, close)
+    }
+
+    /// What the lists are read for.
+    private struct Asked: Equatable { let verse: Stop, version: Version, versions: [Version] }
+
+    private var isPicking: Bool { study.tab == .words && study.word != nil }
+
+    private var tabs: some View {
+        @Bindable var study = study
+        return Picker("Studio", selection: $study.tab.animation(motion)) {
+            ForEach(Study.Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .padding(.leading, margins.leading)
+        .padding(.trailing, margins.trailing)
+        .padding(.top, 4)
+        .padding(.bottom, 10)
+    }
+
+    private func back(to verse: Stop) -> some View {
+        Button { withAnimation(motion) { study.goBack(reader) } } label: {
+            Label { Text("Torna a \(name(of: verse))") } icon: { Image(systemName: "arrow.uturn.backward") }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color(BookText.accent))
+                .frame(minHeight: 44)
+                .contentShape(.rect)
+        }
+        .buttonStyle(PressedRow())
+        .padding(.leading, margins.leading)
+    }
+
+    // MARK: Compare
+
+    private var compare: some View {
+        list {
+            if readings.contains(where: { $0.words.contains(where: \.isNew) }) {
+                hint("In evidenza le parole che nella versione sulla pagina non ci sono.")
+            }
+            ForEach(readings) { reading in
+                let isHere = reading.version == reader.version
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(reading.version.name).foregroundStyle(Color(BookText.accent))
+                        if isHere { Text("sulla pagina").foregroundStyle(ink.opacity(0.7)) }
+                        // The numbers of the Psalms and a few others move from one version to another.
+                        else if let number = reading.number, number != study.verse.verse(in: reader.version) {
+                            Text("\(number / 1000):\(number % 1000)").foregroundStyle(ink.opacity(0.7))
+                        }
+                    }
+                    .font(.custom("IowanOldStyle-Roman", size: 15, relativeTo: .subheadline))
+                    if reading.number == nil {
+                        Text("Qui questo versetto non c’è.").font(.custom("IowanOldStyle-Italic", size: 17, relativeTo: .body)).foregroundStyle(ink.opacity(0.7))
+                    } else {
+                        Text(marked(reading)).font(.custom("IowanOldStyle-Roman", size: 18, relativeTo: .body)).lineSpacing(5)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 12)
+                .overlay(alignment: .top) { if !isHere { Rectangle().fill(ink.opacity(0.12)).frame(height: 0.5) } }
+                .accessibilityElement(children: .combine)
+            }
+            if readings.count == 1 {
+                caption("Le altre versioni, quando ci sono, compaiono qui una sotto l’altra.")
+            }
+        }
+    }
+
+    /// Words that differ one after the other are lit as one.
+    private func marked(_ reading: Reading) -> AttributedString {
+        reading.words.enumerated().reduce(into: AttributedString()) { text, item in
+            let (i, word) = item
+            var piece = AttributedString(word.text), space = AttributedString(" ")
+            if word.isNew { piece.backgroundColor = Color(BookText.accent).opacity(0.2) }
+            if i > 0, word.isNew, reading.words[i - 1].isNew { space.backgroundColor = Color(BookText.accent).opacity(0.2) }
+            text += i > 0 ? space + piece : piece
+        }
+    }
+
+    // MARK: Elsewhere
+
+    @ViewBuilder private var elsewhere: some View {
+        if let passages, passages.isEmpty {
+            message(Study.hasText(study.verse.book) ? "Per questo versetto non ci sono altri passi." : "Per questo libro non ci sono passi collegati.")
+        } else {
+            list {
+                if let passages {
+                    hint("Dove la Bibbia torna su questo tema. Tocca un passo per aprirlo.")
+                    ForEach(passages) { use in
+                        Button { withAnimation(motion) { study.open(use, reader: reader) } } label: { UseRow(use: use, name: use.name) }
+                            .buttonStyle(PressedRow())
+                            .accessibilityHint("Apre il passo")
+                    }
+                    caption("Passi collegati: OpenBible.info, CC BY.")
+                }
+            }
+        }
+    }
+
+    private var ink: Color { Color(BookText.ink) }
+
+    /// From the top again for each verse.
+    private func list(@ViewBuilder _ content: () -> some View) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0, content: content)
+                .foregroundStyle(ink)
+                .padding(.leading, margins.leading)
+                .padding(.trailing, margins.trailing)
+                .padding(.bottom, margins.bottom)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .id("\(study.tab) \(study.verse.book) \(study.verse.verse)")
+    }
+
+    private func hint(_ text: String) -> some View {
+        Text(text).font(.footnote).foregroundStyle(ink.opacity(0.7)).padding(.bottom, 10)
+    }
+
+    private func caption(_ text: String) -> some View {
+        Text(text).font(.caption).foregroundStyle(ink.opacity(0.7)).padding(.top, 14)
     }
 
     private var header: some View {
@@ -72,6 +214,13 @@ struct StudyView: View {
         return Text("\(name) \(Text("\(here / 1000):\(here % 1000)").foregroundStyle(Color(BookText.accent)))")
     }
 
+    private func name(of verse: Stop) -> String {
+        let here = verse.verse(in: reader.version) ?? verse.verse
+        return "\(reader.version.books.first { $0.code == verse.book }?.singular ?? "") \(here / 1000):\(here % 1000)"
+    }
+
+    // MARK: Words
+
     @ViewBuilder private var verse: some View {
         if !Study.hasText(study.verse.book) {
             message("Per questo libro non ci sono le parole originali. Ci sono per l’Antico Testamento ebraico e per il Nuovo.")
@@ -84,6 +233,15 @@ struct StudyView: View {
                 ScrollViewReader { scroll in
                     ScrollView {
                         VStack(alignment: .leading, spacing: 14) {
+                            if study.word == nil, let missed = study.missed {
+                                Text("«\(missed)» non ha una parola \(StudyText.isGreek(text.code) ? "greca" : "ebraica") sicura: spesso l’italiano la aggiunge per il senso.")
+                                    .id("missed")
+                                    .font(.custom("IowanOldStyle-Roman", size: 16, relativeTo: .callout))
+                                    .foregroundStyle(ink)
+                                    .padding(12)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(Color(BookText.accent).opacity(0.14), in: .rect(cornerRadius: 12))
+                            }
                             Flow(spacing: 4, line: 10) {
                                 ForEach(Array(words.enumerated()), id: \.offset) { i, form in
                                     // Or VoiceOver would read the Hebrew from the left, the last word first.
@@ -95,9 +253,7 @@ struct StudyView: View {
                             // The cells have room around the words for the box of the one picked.
                             .padding(.horizontal, -8)
                             if study.word == nil {
-                                Text(study.missed.map { "Per «\($0)» non c’è una parola \(StudyText.isGreek(text.code) ? "greca" : "ebraica") sicura." }
-                                    ?? "Tocca una parola per vedere cosa significa e dove ritorna. Toccala nella Bibbia per trovarla qui.")
-                                    .id("hint")
+                                Text("Tocca una parola per vedere cosa significa e dove ritorna. Toccala nella Bibbia per trovarla qui.")
                                     .font(.footnote)
                                     .foregroundStyle(Color(BookText.ink).opacity(0.7))
                             }
@@ -111,7 +267,7 @@ struct StudyView: View {
                     }
                     .scrollBounceBehavior(.basedOnSize)
                     .onChange(of: study.word ?? study.found, initial: true) { _, word in if let word { withAnimation(motion) { scroll.scrollTo(word) } } }
-                    .onChange(of: study.missed, initial: true) { if study.missed != nil { withAnimation(motion) { scroll.scrollTo("hint") } } }
+                    .onChange(of: study.missed, initial: true) { if study.missed != nil { withAnimation(motion) { scroll.scrollTo("missed") } } }
                 }
                 .id("\(study.verse.book) \(study.verse.verse)")
             }
@@ -131,15 +287,15 @@ struct StudyView: View {
     }
 
     private func cell(_ i: Int, _ form: Int, _ text: StudyText) -> some View {
-        let isPicked = study.word == i || study.found == i, ink = Color(BookText.ink)
+        let isPicked = study.word == i || study.found == i
         return Button { pick(study.word == i ? nil : i) } label: {
             VStack(alignment: .leading, spacing: 1) {
-                Text(text.text[form]).font(Self.original(20, greek: StudyText.isGreek(text.code), .title3)).uncut(StudyText.isGreek(text.code))
+                Text(text.text[form]).font(Self.original(22, greek: StudyText.isGreek(text.code), .title3)).uncut(StudyText.isGreek(text.code))
                 Group {
                     Text(text.translit[form])
-                        .font(.custom("IowanOldStyle-Italic", size: 13, relativeTo: .footnote))
+                        .font(.custom("IowanOldStyle-Italic", size: 14, relativeTo: .footnote))
                         .foregroundStyle(ink.opacity(0.7))
-                    Text(text.gloss[form]).font(.custom("IowanOldStyle-Roman", size: 15, relativeTo: .subheadline))
+                    Text(text.gloss[form]).font(.custom("IowanOldStyle-Roman", size: 16, relativeTo: .subheadline))
                 }
                 .environment(\.layoutDirection, .leftToRight)
             }
@@ -148,7 +304,7 @@ struct StudyView: View {
             .frame(minWidth: 28, alignment: .leading)
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
-            .background(Color(BookText.accent).opacity(isPicked ? 0.1 : 0), in: .rect(cornerRadius: 8))
+            .background(Color(BookText.accent).opacity(isPicked ? 0.18 : 0), in: .rect(cornerRadius: 8))
             .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color(BookText.accent), lineWidth: 1.5).opacity(isPicked ? 1 : 0) }
             .contentShape(.rect)
         }
@@ -240,7 +396,7 @@ private struct WordCard: View {
                         .padding(.top, 18)
                     strip(counts).padding(.top, 8).padding(.bottom, 10)
                     ForEach(uses) { use in
-                        Button { withAnimation(.easeOut(duration: 0.2)) { study.open(use, lemma: lemma, reader: reader) } } label: { row(use) }
+                        Button { withAnimation(.easeOut(duration: 0.2)) { study.open(use, lemma: lemma, reader: reader) } } label: { UseRow(use: use, name: name(of: use)) }
                             .buttonStyle(PressedRow())
                             .accessibilityHint("Apre il versetto")
                     }
@@ -299,14 +455,24 @@ private struct WordCard: View {
         .accessibilityLabel("Dove si trova di più: " + found.prefix(3).map { "\($0.book.name) \($0.count)" }.joined(separator: ", ") + ". Qui: \(here)")
     }
 
-    private func row(_ use: Use) -> some View {
-        let isHere = use.book == study.verse.book && use.verse == study.verse.verse
-        return VStack(alignment: .leading, spacing: 2) {
-            Text(isHere ? "\(use.name), questo versetto" : use.name)
+    private func name(of use: Use) -> String {
+        use.book == study.verse.book && use.verse == study.verse.verse ? "\(use.name), questo versetto" : use.name
+    }
+}
+
+/// A passage to open: where it is and what it says.
+private struct UseRow: View {
+    let use: Use
+    let name: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(name)
                 .font(.custom("IowanOldStyle-Roman", size: 15, relativeTo: .subheadline))
                 .foregroundStyle(Color(BookText.accent))
             Text(use.text).font(.custom("IowanOldStyle-Roman", size: 16, relativeTo: .callout)).multilineTextAlignment(.leading)
         }
+        .foregroundStyle(Color(BookText.ink))
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .padding(.vertical, 8)
         .overlay(alignment: .top) { Rectangle().fill(Color(BookText.ink).opacity(0.12)).frame(height: 0.5) }
