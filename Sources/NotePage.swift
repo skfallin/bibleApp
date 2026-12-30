@@ -118,7 +118,11 @@ import SwiftUI
             var page = now
             page.transformContent(CGAffineTransform(translationX: 0, y: -head))
             let sheet = page.isBlank ? nil : try Sheets.keep(await page.dataRepresentation())
-            marks.write(sheet, for: entry, replacing: replaced)
+            guard marks.write(sheet, for: entry, replacing: replaced) else {
+                if let sheet { try? FileManager.default.removeItem(at: Sheets.file(sheet)) }
+                hasFailed = true
+                return
+            }
             replaced = sheet.map { [$0] } ?? []
             saved = now
         } catch {
@@ -265,6 +269,8 @@ struct NotePage: View {
 
     private func close() {
         isClosing = true
+        // Words still being typed go on the page first.
+        sheet.controller.view.endEditing(true)
         Task {
             if await sheet.save() { dismiss() } else { isLost = true }
             isClosing = false
@@ -273,10 +279,16 @@ struct NotePage: View {
 
     /// The app is leaving the screen, and iOS stops it soon after.
     private func keep() {
-        let task = UIApplication.shared.beginBackgroundTask()
+        var task = UIBackgroundTaskIdentifier.invalid
+        func end() {
+            guard task != .invalid else { return }
+            UIApplication.shared.endBackgroundTask(task)
+            task = .invalid
+        }
+        task = UIApplication.shared.beginBackgroundTask { end() }
         Task {
             await sheet.save()
-            UIApplication.shared.endBackgroundTask(task)
+            end()
         }
     }
 }

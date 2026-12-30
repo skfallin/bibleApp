@@ -305,6 +305,57 @@ struct CloudTests {
         #expect(phone.cloud.record(Cloud.id(one.id)) == nil)
     }
 
+    /// A mark with a page of notes, on the phone and in iCloud.
+    private func noted(_ phone: Phone, _ server: Server) throws -> (mark: Mark, record: CKRecord) {
+        var one = mark(3016)
+        one.sheets = [try Sheets.keep(Data("Pagina".utf8))]
+        phone.marks.change(to: [one])
+        server.sync(phone)
+        return (one, try #require(server.records[Cloud.id(one.id)]))
+    }
+
+    @Test func aBuildThatKnowsNoPagesTakesNoneAway() throws {
+        let server = Server(), phone = Phone(), (one, record) = try noted(phone, server)
+        var old = one
+        (old.sheets, old.ink) = (nil, .blue)
+        record.encryptedValues["data"] = try JSONEncoder().encode(old)
+        phone.cloud.receive([record])
+        #expect(phone.marks.all.map(\.sheets) == [one.sheets] && phone.marks.all[0].ink == .blue)
+        // It goes back whole.
+        #expect(phone.saves == [record.recordID])
+        server.sync(phone)
+        // Rubbed out there, where the note could not be seen.
+        let again = try #require(server.records[record.recordID])
+        again.encryptedValues["data"] = Data("null".utf8)
+        phone.cloud.receive([again])
+        #expect(phone.marks.all.map(\.sheets) == [one.sheets] && phone.marks.all[0].shape == .note)
+        // Taken out by a build that knows them, it goes.
+        server.sync(phone)
+        let other = Phone()
+        server.sync(other)
+        other.marks.remove([one.id])
+        server.sync(other)
+        server.sync(phone)
+        #expect(phone.marks.all.isEmpty)
+    }
+
+    @Test func aMarkWhosePageDidNotComeIsAskedForAgain() throws {
+        let server = Server(), phone = Phone(), (one, record) = try noted(phone, server), away = UUID()
+        let files = record["sheets"] as? [CKAsset]
+        var theirs = one
+        theirs.sheets = [away]
+        record.encryptedValues["data"] = try JSONEncoder().encode(theirs)
+        record["sheetNames"] = [away.uuidString]
+        record["sheets"] = nil
+        #expect(phone.cloud.receive([record]) == [record.recordID])
+        #expect(phone.marks.all == [one] && phone.cloud.missing == [record.recordID])
+        // Also the next time the app opens.
+        #expect(Phone(phone.folder).cloud.missing == [record.recordID])
+        record["sheets"] = files
+        #expect(phone.cloud.receive([record]).isEmpty)
+        #expect(phone.marks.all == [theirs] && phone.cloud.missing.isEmpty && phone.cloud.pending.isEmpty)
+    }
+
     @Test func aGoalChangedOnOnePhoneStaysChanged() {
         var base = Person(habit: Habit(goal: Goal(), from: 100), isReady: true)
         base.reminders = true

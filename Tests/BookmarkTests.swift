@@ -35,6 +35,19 @@ struct NoteTests {
         #expect(!marks.all[0].isNoted)
     }
 
+    @Test func takingBackAMarkJustDrawnKeepsItsNote() {
+        let marks = scratchMarks(), one = mark(3016), sheet = UUID()
+        marks.change(to: [one])
+        #expect(marks.write(sheet, for: Entry([one]), replacing: []))
+        marks.undo()
+        #expect(marks.all.map(\.sheets) == [[sheet]] && marks.all.map(\.shape) == [.note])
+        // Emptied, it leaves nothing behind at the steps where the mark was not there.
+        marks.change(to: [one])
+        marks.write(nil, for: Entry([one]), replacing: [sheet])
+        marks.undo()
+        #expect(marks.all.isEmpty)
+    }
+
     @Test func aMarkThatTakesAnothersPlaceKeepsItsNote() {
         var old = mark(3016, 2)
         old.note = "Nota"
@@ -76,6 +89,22 @@ struct SheetTests {
         #expect(abs(again.controller.markup!.contentsRenderFrame.maxY - again.head - foot) < 1)
         let seen = await NoteSheet.preview(marks.all[0].sheets ?? [], width: 300)
         #expect(seen?.image.size.width == 300)
+    }
+
+    @Test func aPageThatCannotBeKeptSaysSo() async throws {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString), file = folder.appending(path: "Marks.json")
+        let marks = Marks(file: file), one = mark(3016)
+        marks.change(to: [one])
+        let sheet = NoteSheet(entry: Entry([one]), title: "", marks: marks)
+        sheet.controller.markup!.insertNewTextbox(attributedText: NSAttributedString(string: "Nota"), frame: CGRect(x: 40, y: sheet.head + 20, width: 200, height: 40))
+        // A folder with something in it, where the file should go.
+        try FileManager.default.removeItem(at: file)
+        try FileManager.default.createDirectory(at: file.appending(path: "x"), withIntermediateDirectories: true)
+        #expect(await !sheet.save())
+        #expect(marks.all == [one])
+        try FileManager.default.removeItem(at: file)
+        #expect(await sheet.save())
+        #expect(marks.all[0].sheets?.count == 1)
     }
 
     @Test func thePreviewIsTheRightWayUp() async throws {

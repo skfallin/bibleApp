@@ -50,6 +50,12 @@ nonisolated struct Mark: Codable, Identifiable, Equatable, Sendable {
     }
     /// A place the app can work with.
     var isSound: Bool { 0 <= start.verse && start.verse <= end.verse && end.verse < 1_000_000 }
+    /// What is left of it with the drawing erased.
+    var undrawn: Mark {
+        var mark = self
+        (mark.shape, mark.strokes) = (shape == .page ? .page : .note, [])
+        return mark
+    }
     /// Leaves something on the paper.
     var isDrawn: Bool { shape != .page && shape != .note }
     /// Chapter and verses, as in "14,26-27".
@@ -244,11 +250,7 @@ nonisolated extension Int {
     func erase(_ ids: Set<Mark.ID>) {
         change(to: all.compactMap { mark in
             guard ids.contains(mark.id) else { return mark }
-            guard mark.isNoted else { return nil }
-            var mark = mark
-            mark.shape = .note
-            mark.strokes = []
-            return mark
+            return mark.isNoted ? mark.undrawn : nil
         })
     }
 
@@ -261,7 +263,8 @@ nonisolated extension Int {
 
     /// The page of a passage, or nil for an empty one, in place of these and of the notes it had when it was opened.
     /// What came from another device in the meantime stays. Not a step to take back, and no step taken back loses it.
-    func write(_ sheet: UUID?, for entry: Entry, replacing old: [UUID]) {
+    /// False if it could not be saved: then nothing has changed.
+    @discardableResult func write(_ sheet: UUID?, for entry: Entry, replacing old: [UUID]) -> Bool {
         let ids = Set(entry.marks.map(\.id)), notes = Set(entry.marks.compactMap(\.note))
         func noted(_ marks: [Mark]) -> [Mark] {
             var marks = marks
@@ -270,20 +273,25 @@ nonisolated extension Int {
                 marks[i].sheets = left.isEmpty ? nil : left
                 if let note = marks[i].note, notes.contains(note) { marks[i].note = nil }
             }
-            if let sheet, let i = marks.firstIndex(where: { ids.contains($0.id) }) { marks[i].sheets = [sheet] + (marks[i].sheets ?? []) }
+            guard let sheet else { return marks }
+            if let i = marks.firstIndex(where: { ids.contains($0.id) }) {
+                marks[i].sheets = [sheet] + (marks[i].sheets ?? [])
+            } else {
+                // Not drawn yet at that step, or taken out elsewhere while it was being written on.
+                var mark = entry.span.undrawn
+                (mark.note, mark.sheets) = (nil, [sheet])
+                marks.append(mark)
+            }
             return marks
         }
-        past = past.map(noted)
-        var new = noted(all)
-        if let sheet, !new.contains(where: { ids.contains($0.id) }) {
-            // Taken out elsewhere while it was being written on.
-            var mark = entry.span
-            (mark.shape, mark.strokes, mark.note, mark.sheets) = (mark.shape == .page ? .page : .note, [], nil, [sheet])
-            new.append(mark)
-        }
-        guard new != all else { return }
+        let before = (all, past), new = noted(all)
+        // A note put into a step only to keep its page goes when the page is emptied.
+        past = past.map { noted($0).filter { !ids.contains($0.id) || $0.shape != .note || $0.isNoted } }
+        guard new != all || !isSaved else { return true }
         all = new
         save()
+        if !isSaved { (all, past) = before }
+        return isSaved
     }
 
     /// The pen has been put down or the page turned: what is written stays.

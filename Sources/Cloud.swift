@@ -25,9 +25,13 @@ import UIKit
         var tags: [String: Data] = [:]
         /// The versions of the Bible the app had when it last looked at every record. Optional, as above.
         var versions: [String]?
+        /// Records whose pages of notes did not come with them. iCloud hands out each once: these are to be asked for.
+        /// Optional, as above.
+        var awaited: Set<String>?
 
         mutating func forget() {
             marks = [:]
+            awaited = nil
             profile = nil
             tags = [:]
         }
@@ -46,6 +50,8 @@ import UIKit
     private var isFull = false
     /// Grows with all that is learnt about the account: an answer asked for before is out of date.
     @ObservationIgnored private var news = 0
+    /// Grows with each record that comes without its pages.
+    @ObservationIgnored private var gaps = 0
 
     var backup: Backup {
         if memory.isSignedOut == true { return .off }
@@ -93,6 +99,32 @@ import UIKit
             try? await engine.fetchChanges()
             await confirm(engine)
             await catchUp()
+            await collect()
+        }
+    }
+
+    /// Those to ask for again: the pages of notes are not all here.
+    var missing: Set<CKRecord.ID> {
+        Set((memory.awaited ?? []).map { CKRecord.ID(recordName: $0, zoneID: Self.zone) }
+            + marks.all.filter { !($0.sheets ?? []).allSatisfy(Sheets.isHere) }.map { Self.id($0.id) })
+    }
+
+    /// Asks for the records again, this time with their files. What does not come is for the next time the book opens.
+    private func collect() async {
+        while !missing.isEmpty, memory.account != nil, memory.isUnconfirmed != true, memory.isSignedOut != true, !memory.isPaused {
+            let asked = news, before = gaps
+            // shortcut: iCloud takes 400 at a time, the others wait for these.
+            guard let found = try? await container.privateCloudDatabase.records(for: Array(missing.prefix(400))),
+                  let user = try? await container.userRecordID().recordName, user == memory.account, asked == news else { return }
+            // Something newer came in the meantime, without its pages too.
+            guard before == gaps else { continue }
+            for (id, result) in found {
+                if case .failure(let error as CKError) = result, error.code == .unknownItem { memory.awaited?.remove(id.recordName) }
+            }
+            let wanted = missing
+            receive(found.values.compactMap { try? $0.get() }.filter { wanted.contains($0.recordID) })
+            push()
+            return
         }
     }
 
@@ -244,7 +276,7 @@ import UIKit
 
     // MARK: Receiving
 
-    /// Brings in what the server has. Returns the records this build cannot read, left as they are.
+    /// Brings in what the server has. Returns the records this build cannot read, or not yet, left as they are.
     @discardableResult func receive(_ records: [CKRecord], deleted: [CKRecord.ID] = []) -> Set<CKRecord.ID> {
         var unread: Set<CKRecord.ID> = []
         let before = Dictionary(marks.all.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
@@ -256,11 +288,27 @@ import UIKit
                 memory.profile = server
             } else if let id = UUID(uuidString: record.recordID.recordName), let server = Self.content(Mark?.self, of: record),
                       server.map({ $0.isSound && $0.id == id }) ?? true {
-                for (name, sheet) in zip(record["sheetNames"] as? [String] ?? [], record["sheets"] as? [CKAsset] ?? []) {
+                let names = record["sheetNames"] as? [String] ?? []
+                for (name, sheet) in zip(names, record["sheets"] as? [CKAsset] ?? []) {
                     if let name = UUID(uuidString: name), let file = sheet.fileURL { Sheets.keep(file, as: name) }
                 }
-                now[id] = Mark.merging(now[id], memory.marks[id], server)
+                var whole = server
+                if server?.sheets == nil, !names.isEmpty {
+                    // Written by a build that knows nothing of the pages: this one would have taken the names away too.
+                    // What the server has is remembered as it is, so that the whole mark goes back there.
+                    whole = server ?? memory.marks[id]?.undrawn
+                    whole?.sheets = names.compactMap(UUID.init(uuidString:))
+                }
+                let merged = Mark.merging(now[id], memory.marks[id], whole), theirs = whole?.sheets ?? []
+                guard (merged?.sheets ?? []).allSatisfy({ !theirs.contains($0) || Sheets.isHere($0) }) else {
+                    memory.awaited = (memory.awaited ?? []).union([record.recordID.recordName])
+                    gaps += 1
+                    unread.insert(record.recordID)
+                    continue
+                }
+                now[id] = merged
                 memory.marks[id] = server
+                memory.awaited?.remove(record.recordID.recordName)
             } else {
                 unread.insert(record.recordID)
                 continue
@@ -297,6 +345,7 @@ import UIKit
 
     private func forget(_ id: CKRecord.ID) {
         memory.tags[id.recordName] = nil
+        memory.awaited?.remove(id.recordName)
         if id == Self.profileID { memory.profile = nil }
         if let id = UUID(uuidString: id.recordName) { memory.marks[id] = nil }
     }
@@ -360,8 +409,11 @@ extension Cloud: CKSyncEngineDelegate {
         case .fetchedRecordZoneChanges(let changes):
             receive(changes.modifications.map(\.record), deleted: changes.deletions.map(\.recordID))
             push()
+            Task { await collect() }
         case .sentRecordZoneChanges(let changes):
             settle(changes, syncEngine)
+            // The record of a conflict comes without its files.
+            Task { await collect() }
         case .sentDatabaseChanges(let changes):
             isFull = changes.failedZoneSaves.contains { $0.error.code == .quotaExceeded }
             if changes.savedZones.contains(where: { $0.zoneID == Self.zone }) { syncEngine.state.add(pendingRecordZoneChanges: pending) }

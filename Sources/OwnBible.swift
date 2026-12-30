@@ -34,12 +34,13 @@ nonisolated enum OwnBible {
         var draft = root.appending(path: UUID().uuidString)
         try files.createDirectory(at: draft, withIntermediateDirectories: true)
         defer { try? files.removeItem(at: draft) }
-        for book in bible.version.books {
-            try JSONEncoder().encode(bible.books[book.code]).write(to: draft.appending(path: "\(book.code).json"))
-        }
+        // Before there is anything in it.
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try draft.setResourceValues(values)
+        for book in bible.version.books {
+            try JSONEncoder().encode(bible.books[book.code]).write(to: draft.appending(path: "\(book.code).json"))
+        }
         if files.fileExists(atPath: folder.path) { try files.removeItem(at: folder) }
         try files.moveItem(at: draft, to: folder)
         return bible.version
