@@ -95,7 +95,9 @@ struct StudyView: View {
                             // The cells have room around the words for the box of the one picked.
                             .padding(.horizontal, -8)
                             if study.word == nil {
-                                Text("Tocca una parola per vedere cosa significa e dove ritorna.")
+                                Text(study.missed.map { "Per «\($0)» non c’è una parola \(StudyText.isGreek(text.code) ? "greca" : "ebraica") sicura." }
+                                    ?? "Tocca una parola per vedere cosa significa e dove ritorna. Toccala nella Bibbia per trovarla qui.")
+                                    .id("hint")
                                     .font(.footnote)
                                     .foregroundStyle(Color(BookText.ink).opacity(0.7))
                             }
@@ -108,7 +110,8 @@ struct StudyView: View {
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { verseHeight = $0 }
                     }
                     .scrollBounceBehavior(.basedOnSize)
-                    .onChange(of: study.word, initial: true) { if let word = study.word { withAnimation(motion) { scroll.scrollTo(word) } } }
+                    .onChange(of: study.word ?? study.found, initial: true) { _, word in if let word { withAnimation(motion) { scroll.scrollTo(word) } } }
+                    .onChange(of: study.missed, initial: true) { if study.missed != nil { withAnimation(motion) { scroll.scrollTo("hint") } } }
                 }
                 .id("\(study.verse.book) \(study.verse.verse)")
             }
@@ -128,8 +131,8 @@ struct StudyView: View {
     }
 
     private func cell(_ i: Int, _ form: Int, _ text: StudyText) -> some View {
-        let isPicked = study.word == i, ink = Color(BookText.ink)
-        return Button { pick(isPicked ? nil : i) } label: {
+        let isPicked = study.word == i || study.found == i, ink = Color(BookText.ink)
+        return Button { pick(study.word == i ? nil : i) } label: {
             VStack(alignment: .leading, spacing: 1) {
                 Text(text.text[form]).font(Self.original(20, greek: StudyText.isGreek(text.code), .title3)).uncut(StudyText.isGreek(text.code))
                 Group {

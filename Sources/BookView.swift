@@ -554,34 +554,35 @@ final class BookView: MTKView {
     }
 
     /// With the words of its page and where the page begins.
-    private func verse(under touch: CGPoint) -> (id: PageID, words: [Word], left: CGFloat, verse: Int)? {
+    private func verse(under touch: CGPoint) -> (id: PageID, words: [Word], left: CGFloat, spot: Spot)? {
         guard let metrics else { return nil }
         let point = zoom.book(touch)
         let right = metrics.spread && point.x >= metrics.size.width, left = right ? metrics.size.width : 0
         guard let id = neighbour(right ? 1 : 0), let words = layout(id.book)?.words(on: id.page) else { return nil }
         let p = CGPoint(x: point.x - left, y: point.y)
         // Between the lines the closest one counts; the margins are for the thumbs.
+        let distance = { (w: Word) in hypot(max(w.rect.minX - p.x, p.x - w.rect.maxX, 0), w.rect.midY - p.y) }
         return words.filter({ $0.rect.insetBy(dx: -$0.size * 0.4, dy: -$0.size * 0.5).contains(p) })
-            .min(by: { abs($0.rect.midY - p.y) < abs($1.rect.midY - p.y) }).map { (id, words, left, $0.spot.verse) }
+            .min(by: { distance($0) < distance($1) }).map { (id, words, left, $0.spot) }
     }
 
-    /// With the study open, a tap brings a verse there.
+    /// With the study open, a tap brings a verse there and lights the original of the word.
     private func pick(at point: CGPoint) {
         guard let study, study.isOpen, hypot(point.x - touchStart.x, point.y - touchStart.y) <= 6,
               let found = verse(under: touchStart) else { return }
-        study.study(found.verse, of: books[found.id.book].code, in: version)
+        study.study(found.spot, of: books[found.id.book], in: version)
     }
 
     private func hold(_ touch: UITouch) {
         holding = nil
-        guard turn == nil, touch == self.touch || touch == pan?.touch, let (id, words, left, verse) = verse(under: touchStart) else { return }
+        guard turn == nil, touch == self.touch || touch == pan?.touch, let (id, words, left, spot) = verse(under: touchStart) else { return }
         // Until it lifts, this finger has done its part.
         resting.insert(touch)
         self.touch = nil
         pan = nil
-        held = Stop(version: version, book: books[id.book].code, verse: verse)
+        held = Stop(version: version, book: books[id.book].code, verse: spot.verse)
         let path = UIBezierPath()
-        for r in Self.lines(of: verse, in: words) {
+        for r in Self.lines(of: spot.verse, in: words) {
             path.append(UIBezierPath(roundedRect: CGRect(
                 x: (r.minX + left - zoom.origin.x) * zoom.scale, y: (r.minY - zoom.origin.y) * zoom.scale,
                 width: r.width * zoom.scale, height: r.height * zoom.scale), cornerRadius: 5))

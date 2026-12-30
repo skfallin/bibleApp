@@ -11,6 +11,10 @@ import SwiftUI
     private(set) var verse = Stop(version: .riveduta, book: "JOH", verse: 1001)
     /// Its position in the verse.
     private(set) var word: Int?
+    /// The one a word tapped on the page stands for, lit without opening its card.
+    private(set) var found: Int?
+    /// A word tapped on the page that has no sure original.
+    private(set) var missed: String?
     private(set) var text: StudyText?
     private(set) var lexicon: Lexicon?
     /// Where the verse is on the page and its name in the panel, for the line that joins them.
@@ -18,6 +22,8 @@ import SwiftUI
     var title: CGFloat = 0
     /// A word to pick as soon as its book is read.
     @ObservationIgnored private var sought: Int?
+    /// The words of a verse on the page and the one tapped, to find as soon as the book is read.
+    @ObservationIgnored private var tapped: (words: [Substring], index: Int)?
     @ObservationIgnored private var lingering: Task<Void, Never>?
 
     /// The verse to shade on the page.
@@ -65,17 +71,29 @@ import SwiftUI
         guard verse.book != book || verse.verse != home else { return }
         verse.book = book
         verse.verse = home
-        word = nil
-        sought = nil
+        pick(nil)
     }
 
-    func pick(_ word: Int?) { self.word = word }
+    /// A word on the page: its verse, and in it the word it translates.
+    func study(_ spot: Spot, of book: Book, in version: Version) {
+        study(spot.verse, of: book.code, in: version)
+        pick(nil)
+        let words = BookText.tokens(of: spot.verse, in: BookText.verses(book, version), version)
+        guard words.indices.contains(spot.word) else { return }
+        tapped = (words, spot.word)
+        seek()
+    }
+
+    func pick(_ word: Int?) {
+        self.word = word
+        (found, missed, sought, tapped) = (nil, nil, nil, nil)
+    }
 
     /// To another verse with the same word.
     func open(_ use: Use, lemma: Int, reader: Reader) {
         verse.book = use.book
         verse.verse = use.verse
-        word = nil
+        pick(nil)
         sought = lemma
         seek()
         turn(reader)
@@ -84,7 +102,7 @@ import SwiftUI
     func step(_ distance: Int, reader: Reader) {
         guard let next = text(verse.book)?.verse(distance, from: verse.verse) else { return }
         verse.verse = next
-        word = nil
+        pick(nil)
         turn(reader)
     }
 
@@ -116,9 +134,16 @@ import SwiftUI
     }
 
     private func seek() {
-        guard let sought, let text = text(verse.book) else { return }
-        word = words.firstIndex { text.lemma[$0] == sought }
-        self.sought = nil
+        guard let text = text(verse.book), let lexicon else { return }
+        if let sought {
+            word = words.firstIndex { text.lemma[$0] == sought }
+            self.sought = nil
+        }
+        if let tapped, !words.isEmpty {
+            found = lexicon.links.original(of: tapped.index, in: tapped.words, among: words.map { text.lemma[$0] })
+            missed = found == nil ? tapped.words[tapped.index].trimmingCharacters(in: .punctuationCharacters) : nil
+        }
+        tapped = nil
     }
 }
 
@@ -172,6 +197,7 @@ nonisolated struct Lexicon: Decodable, Sendable {
     private enum CodingKeys: CodingKey { case lemma, translit, strong, kind, senses, books, verses }
 
     private(set) var isGreek = false
+    private(set) var links = Links(links: [], none: [:])
     let lemma: [String]
     let translit: [String]
     let strong: [String]
@@ -187,6 +213,7 @@ nonisolated struct Lexicon: Decodable, Sendable {
     @concurrent static func load(greek: Bool) async -> Lexicon {
         var lexicon: Lexicon = StudyText.read(greek ? "greek" : "hebrew")
         lexicon.isGreek = greek
+        lexicon.links = StudyText.read(greek ? "greek-links" : "hebrew-links")
         return lexicon
     }
 
@@ -197,6 +224,37 @@ nonisolated struct Lexicon: Decodable, Sendable {
         return isGreek
             ? Book.new.enumerated().map { ($1, found[$0 + Book.old.count] ?? 0) }
             : Book.old.enumerated().map { ($1, found[$0] ?? 0) }
+    }
+}
+
+/// Which Italian words translate each word of a lexicon, learnt from the bundled versions by `tools/allinea.py`,
+/// which cuts the words and weighs their places in the same way.
+nonisolated struct Links: Decodable, Sendable {
+    /// For each word of the lexicon the Italian stems, in millionths.
+    let links: [[String: Int]]
+    /// The stems that translate nothing.
+    let none: [String: Int]
+
+    private static let letters = Set("abcdefghijklmnopqrstuvwxyzàèéìíòóùú")
+    private static let accents: [Character: Character] = ["é": "è", "í": "ì", "ó": "ò", "ú": "ù"]
+
+    static func stems(_ text: Substring) -> [String] {
+        text.lowercased().split { !letters.contains($0) }.map { word in
+            String(word.map { accents[$0] ?? $0 }.prefix(word.count == 5 ? 4 : 5))
+        }
+    }
+
+    /// The position in the original of what a word of the verse translates, if it is clearly likelier than all the rest together.
+    func original(of word: Int, in words: [Substring], among lemmas: [Int]) -> Int? {
+        let stems = words.map(Self.stems)
+        // Of «dell’uomo» the last part counts.
+        guard let stem = stems[word].last else { return nil }
+        let place = (Double(stems[...word].joined().count) - 0.5) / Double(stems.joined().count)
+        let near = lemmas.indices.map { exp(-8 * abs(place - (Double($0) + 0.5) / Double(lemmas.count))) }
+        let whole = near.reduce(0, +)
+        let scores = zip(near, lemmas).map { 0.92 * $0 / whole * Double(links[$1][stem] ?? 0) }
+        guard let best = scores.indices.max(by: { scores[$0] < scores[$1] }) else { return nil }
+        return scores[best] > 0.6 * (scores.reduce(0, +) + 0.08 * Double(none[stem] ?? 0)) ? best : nil
     }
 }
 

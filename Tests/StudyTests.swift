@@ -84,6 +84,34 @@ struct StudyTests {
         #expect(study.shown == nil && study.verse == stop)
     }
 
+    @MainActor @Test func aWordOnThePageLightsItsOriginal() async throws {
+        let study = Study(), john = try #require(Version.riveduta.books.first { $0.code == "JOH" })
+        let genesis = try #require(Version.riveduta.books.first { $0.code == "GEN" })
+        func tap(_ word: String, _ verse: Int, _ book: Book, _ version: Version = .riveduta) async throws -> String? {
+            let words = BookText.tokens(of: verse, in: BookText.verses(book, version), version)
+            study.study(Spot(verse: verse, word: try #require(words.firstIndex { $0.contains(word) })), of: book, in: version)
+            await study.load()
+            return study.found.flatMap { study.lexicon?.lemma[study.text!.lemma[study.words[$0]]] }
+        }
+        study.open(Stop(version: .riveduta, book: "JOH", verse: 1001))
+        // The first tap comes before the book is read.
+        #expect(try await tap("dottore", 3002, john) == "διδάσκαλος")
+        #expect(study.verse.verse == 3002 && study.word == nil)
+        #expect(try await tap("Maestro", 3002, john) == "ῥαββί")
+        #expect(try await tap("notte", 3002, john) == "νύξ")
+        // In Greek there is no verb here.
+        #expect(try await tap("sei", 3002, john) == nil)
+        #expect(study.missed == "sei")
+        #expect(try await tap("sei", 3002, john, .nta) == nil)
+        study.pick(1)
+        #expect(study.found == nil && study.missed == nil)
+        #expect(try await tap("cieli", 1001, genesis) == "שָׁמַיִם")
+        for greek in [true, false] {
+            let lexicon = await Lexicon.load(greek: greek)
+            #expect(lexicon.links.links.count == lexicon.lemma.count)
+        }
+    }
+
     @MainActor @Test func anotherVerseOpensOnTheSameWord() async throws {
         let reader = Reader(defaults: UserDefaults(suiteName: "study-\(UUID())")!), study = Study()
         study.open(Stop(version: .riveduta, book: "JOH", verse: 1001))

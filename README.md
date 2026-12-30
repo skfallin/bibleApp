@@ -168,7 +168,7 @@ Four round buttons sit beside the page on an open Duo and below it on an upright
 * **Turn the page:** drag across it.
 * **Zoom:** pinch. Double tap to go back to the full page.
 * **Mark where you stopped:** hold a verse and choose **Segna qui** (Mark here).
-* **Study a verse:** hold it and choose **Studia** (Study). The screen splits: the Bible on one half, the Greek or Hebrew words of the verse on the other. Tap a word for its meaning in Italian and the other verses where it occurs. Change version with **Aa** and the verse stays shaded; tap another verse to study that one. **Fine** (Done) closes the study, and the verse stays shaded for a few seconds.
+* **Study a verse:** hold it and choose **Studia** (Study). The screen splits: the Bible on one half, the Greek or Hebrew words of the verse on the other. Tap a word for its meaning in Italian and the other verses where it occurs. Change version with **Aa** and the verse stays shaded; tap another verse to study that one. Tap a word in the Bible text to light the Greek or Hebrew word it translates; when the match is not sure, the app says so. **Fine** (Done) closes the study, and the verse stays shaded for a few seconds.
 
 ### Rebuild the Bible texts
 
@@ -188,7 +188,10 @@ The Greek and Hebrew words of the study are in `Resources/Study`, and their Ital
 
 ```sh
 python3 -I tools/studio.py FOLDER
+python3 tools/allinea.py
 ```
+
+The second command learns from the bundled versions which Italian words translate each Greek or Hebrew word, and writes the two `-links.json` files. It takes about a minute.
 
 ### Bring in your own Nuova Riveduta or Riveduta 2020
 

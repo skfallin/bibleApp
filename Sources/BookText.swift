@@ -33,6 +33,13 @@ nonisolated enum BookText {
         return before.utf16.count + text[..<words[spot.word].startIndex].utf16.count
     }
 
+    /// The words of a verse as a `Spot` counts them.
+    static func tokens(of verse: Int, in verses: [[String]], _ version: Version) -> [Substring] {
+        let chapter = verse / 1000 - 1, number = verse % 1000 - 1
+        guard verses.indices.contains(chapter), verses[chapter].indices.contains(number) else { return [] }
+        return words(verses[chapter][number], marksAddedWords: version == .diodati).map(\.text).joined().split(whereSeparator: \.isWhitespace)
+    }
+
     /// Diodati puts the words he added for clarity in brackets; printed editions set them in italics.
     static func words(_ verse: String, marksAddedWords: Bool) -> [(text: String, added: Bool)] {
         guard marksAddedWords else { return [(verse, false)] }
