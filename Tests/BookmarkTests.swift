@@ -100,8 +100,10 @@ struct SheetTests {
         // A folder with something in it, where the file should go.
         try FileManager.default.removeItem(at: file)
         try FileManager.default.createDirectory(at: file.appending(path: "x"), withIntermediateDirectories: true)
-        #expect(await !sheet.save())
-        #expect(marks.all == [one])
+        // Two at once, as when the app is left while the page closes: neither may say it is safe.
+        async let other = sheet.save()
+        let first = await sheet.save(), second = await other
+        #expect(!first && !second && marks.all == [one])
         try FileManager.default.removeItem(at: file)
         #expect(await sheet.save())
         #expect(marks.all[0].sheets?.count == 1)

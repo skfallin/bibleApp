@@ -15,7 +15,6 @@ import SwiftUI
     let head: CGFloat
     private(set) var canUndo = false
     private(set) var canRedo = false
-    private(set) var hasFailed = false
     /// With the tools away the finger scrolls the page and moves what is on it.
     var isDrawing = true {
         didSet {
@@ -29,7 +28,7 @@ import SwiftUI
     @ObservationIgnored private var saved: PaperMarkup
     /// The pages the next one takes the place of. One that could not be read is not among them, and stays.
     @ObservationIgnored private var replaced: [UUID]
-    @ObservationIgnored private var last: Task<Void, Never>?
+    @ObservationIgnored private var last: Task<Bool, Never>?
     @ObservationIgnored private var pause: Task<Void, Never>?
 
     init(entry: Entry, title: String, marks: Marks) {
@@ -105,29 +104,27 @@ import SwiftUI
     /// Whether the page is safe. One at a time: the last one written is the one that stays.
     @discardableResult func save() async -> Bool {
         let before = last
-        let task = Task { await before?.value; await write() }
+        let task = Task { _ = await before?.value; return await write() }
         last = task
-        await task.value
-        return !hasFailed
+        return await task.value
     }
 
-    private func write() async {
-        hasFailed = false
-        guard let now = controller.markup, now != saved else { return }
+    private func write() async -> Bool {
+        guard let now = controller.markup, now != saved else { return true }
         do {
             var page = now
             page.transformContent(CGAffineTransform(translationX: 0, y: -head))
             let sheet = page.isBlank ? nil : try Sheets.keep(await page.dataRepresentation())
             guard marks.write(sheet, for: entry, replacing: replaced) else {
                 if let sheet { try? FileManager.default.removeItem(at: Sheets.file(sheet)) }
-                hasFailed = true
-                return
+                return false
             }
             replaced = sheet.map { [$0] } ?? []
             saved = now
+            return true
         } catch {
-            hasFailed = true
             NSLog("Page of notes not saved: %@", "\(error)")
+            return false
         }
     }
 

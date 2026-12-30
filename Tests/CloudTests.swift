@@ -349,11 +349,23 @@ struct CloudTests {
         record["sheets"] = nil
         #expect(phone.cloud.receive([record]) == [record.recordID])
         #expect(phone.marks.all == [one] && phone.cloud.missing == [record.recordID])
+        // Changed here meanwhile, it waits: sent now, it would be refused without end.
+        phone.marks.change(to: [{ var mark = one; mark.ink = .blue; return mark }()])
+        #expect(phone.saves == [record.recordID] && phone.cloud.record(record.recordID) == nil)
         // Also the next time the app opens.
         #expect(Phone(phone.folder).cloud.missing == [record.recordID])
         record["sheets"] = files
         #expect(phone.cloud.receive([record]).isEmpty)
-        #expect(phone.marks.all == [theirs] && phone.cloud.missing.isEmpty && phone.cloud.pending.isEmpty)
+        #expect(phone.marks.all.map(\.sheets) == [[away]] && phone.marks.all[0].ink == .blue && phone.cloud.missing.isEmpty)
+        #expect(phone.cloud.record(record.recordID) != nil)
+        // Names that are not pages are no note.
+        let other = UUID(), odd = CKRecord(recordType: "Mark", recordID: Cloud.id(other))
+        var plain = mark(3017)
+        plain.id = other
+        odd.encryptedValues["data"] = try JSONEncoder().encode(plain)
+        odd["sheetNames"] = ["x"]
+        phone.cloud.receive([odd])
+        #expect(phone.marks.all.first { $0.id == other }?.sheets == .some(nil))
     }
 
     @Test func aGoalChangedOnOnePhoneStaysChanged() {

@@ -52,6 +52,7 @@ import UIKit
     @ObservationIgnored private var news = 0
     /// Grows with each record that comes without its pages.
     @ObservationIgnored private var gaps = 0
+    @ObservationIgnored private var isCollecting = false
 
     var backup: Backup {
         if memory.isSignedOut == true { return .off }
@@ -111,6 +112,10 @@ import UIKit
 
     /// Asks for the records again, this time with their files. What does not come is for the next time the book opens.
     private func collect() async {
+        // Whoever is already asking starts again if something else is found missing.
+        guard !isCollecting else { return }
+        isCollecting = true
+        defer { isCollecting = false }
         while !missing.isEmpty, memory.account != nil, memory.isUnconfirmed != true, memory.isSignedOut != true, !memory.isPaused {
             let asked = news, before = gaps
             // shortcut: iCloud takes 400 at a time, the others wait for these.
@@ -118,12 +123,13 @@ import UIKit
                   let user = try? await container.userRecordID().recordName, user == memory.account, asked == news else { return }
             // Something newer came in the meantime, without its pages too.
             guard before == gaps else { continue }
+            let wanted = missing
             for (id, result) in found {
                 if case .failure(let error as CKError) = result, error.code == .unknownItem { memory.awaited?.remove(id.recordName) }
             }
-            let wanted = missing
             receive(found.values.compactMap { try? $0.get() }.filter { wanted.contains($0.recordID) })
-            push()
+            // Only for what has come: sending the rest again would fail again, without end.
+            if missing != wanted { push() }
             return
         }
     }
@@ -260,7 +266,8 @@ import UIKit
             data = try? JSONEncoder().encode(mark)
             sheets = mark?.sheets ?? []
             // iCloud told of a page before handing it over: sent now, the mark would take it away from there.
-            guard sheets.allSatisfy(Sheets.isHere) else { return nil }
+            // And without what iCloud has of it, it would be refused again.
+            guard memory.awaited?.contains(id.recordName) != true, sheets.allSatisfy(Sheets.isHere) else { return nil }
         }
         guard let data else { return nil }
         let record = memory.tags[id.recordName].flatMap(Self.record(from:))
@@ -293,11 +300,12 @@ import UIKit
                     if let name = UUID(uuidString: name), let file = sheet.fileURL { Sheets.keep(file, as: name) }
                 }
                 var whole = server
-                if server?.sheets == nil, !names.isEmpty {
+                let sheets = names.compactMap(UUID.init(uuidString:))
+                if server?.sheets == nil, !sheets.isEmpty {
                     // Written by a build that knows nothing of the pages: this one would have taken the names away too.
                     // What the server has is remembered as it is, so that the whole mark goes back there.
                     whole = server ?? memory.marks[id]?.undrawn
-                    whole?.sheets = names.compactMap(UUID.init(uuidString:))
+                    whole?.sheets = sheets
                 }
                 let merged = Mark.merging(now[id], memory.marks[id], whole), theirs = whole?.sheets ?? []
                 guard (merged?.sheets ?? []).allSatisfy({ !theirs.contains($0) || Sheets.isHere($0) }) else {
