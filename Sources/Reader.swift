@@ -27,6 +27,7 @@ import Foundation
 
     var typeface: Typeface { didSet { defaults.set(typeface.rawValue, forKey: "typeface") } }
     var leading: Leading { didSet { defaults.set(leading.rawValue, forKey: "leading") } }
+    var jesus: JesusColor { didSet { defaults.set(jesus.rawValue, forKey: "jesus") } }
     var appearance: Appearance { didSet { defaults.set(appearance.rawValue, forKey: "appearance") } }
     /// The papers for the light and for the dark.
     private var day: Paper { didSet { defaults.set(day.rawValue, forKey: "day") } }
@@ -37,7 +38,7 @@ import Foundation
         get { (appearance == .system ? systemIsDark : appearance == .dark) ? night : day }
         set { if newValue.isDark { night = newValue } else { day = newValue } }
     }
-    var look: Look { Look(typeface: typeface, leading: leading, paper: paper) }
+    var look: Look { Look(typeface: typeface, leading: leading, paper: paper, jesus: jesus) }
     /// How close every page is held when it opens.
     var zoom: Double { didSet { defaults.set(zoom, forKey: "zoom") } }
 
@@ -58,6 +59,7 @@ import Foundation
         func saved<T: RawRepresentable<String>>(_ key: String, _ other: T) -> T { defaults.string(forKey: key).flatMap(T.init) ?? other }
         typeface = saved("typeface", .iowan)
         leading = saved("leading", .normal)
+        jesus = saved("jesus", .normal)
         appearance = saved("appearance", .light)
         let day = saved("day", Paper.ivory), night = saved("night", Paper.night)
         self.day = day.isDark ? .ivory : day

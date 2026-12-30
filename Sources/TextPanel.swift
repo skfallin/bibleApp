@@ -32,6 +32,8 @@ struct TextPanel: View {
         choice(Appearance.allCases, reader.appearance, \.name) { reader.appearance = $0 }
         HStack(spacing: 8) { ForEach(Paper.all(dark: reader.paper.isDark), id: \.self, content: swatch) }
             .padding(.top, 10)
+        heading("Parole di Gesù")
+        choice(JesusColor.allCases, reader.jesus, \.name) { reader.jesus = $0 }
         heading("Ingrandimento")
         zooms
     }

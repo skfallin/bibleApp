@@ -114,7 +114,8 @@ final class Passage {
         let chapters = read!.verses.enumerated().map { c, verses in
             verses.enumerated().map { v, verse in shown.contains((c + 1) * 1000 + v + 1) ? verse : "" }
         }
-        let all = BookText.compose(name: "", chapters: chapters, size: size, marksAddedWords: mark.version == .diodati, look: Look.now)
+        let all = BookText.compose(name: "", chapters: chapters, size: size, marksAddedWords: mark.version == .diodati, look: Look.now,
+                                   jesus: Look.now.jesus == .normal ? [:] : Speech.ranges(mark.book, mark.version, in: read!.verses))
         let out = NSMutableAttributedString()
         all.enumerateAttribute(.verse, in: NSRange(location: 0, length: all.length)) { verse, range, _ in
             if let verse = verse as? Int, shown.contains(verse) { out.append(all.attributedSubstring(from: range)) }

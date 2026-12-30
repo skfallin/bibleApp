@@ -136,6 +136,34 @@ nonisolated enum Leading: String, CaseIterable {
     }
 }
 
+/// The colour of what Jesus says, as in the Bibles that print it in red.
+nonisolated enum JesusColor: String, CaseIterable {
+    case normal, red, blue
+
+    var name: String {
+        switch self {
+        case .normal: "Normale"
+        case .red: "Rosso"
+        case .blue: "Blu"
+        }
+    }
+
+    /// None when his words are like the others.
+    func ink(on paper: Paper) -> UIColor? {
+        switch (self, paper) {
+        case (.normal, _): nil
+        case (.red, .ivory), (.red, .white): UIColor(red: 0.72, green: 0.06, blue: 0.10, alpha: 1)
+        case (.red, .sepia): UIColor(red: 0.62, green: 0.03, blue: 0.07, alpha: 1)
+        case (.red, .night), (.red, .black): UIColor(red: 0.980, green: 0.440, blue: 0.430, alpha: 1)
+        case (.red, .slate): UIColor(red: 1, green: 0.520, blue: 0.510, alpha: 1)
+        case (.blue, .ivory), (.blue, .white): UIColor(red: 0.09, green: 0.27, blue: 0.68, alpha: 1)
+        case (.blue, .sepia): UIColor(red: 0.06, green: 0.21, blue: 0.56, alpha: 1)
+        case (.blue, .night), (.blue, .black): UIColor(red: 0.520, green: 0.710, blue: 1, alpha: 1)
+        case (.blue, .slate): UIColor(red: 0.580, green: 0.760, blue: 1, alpha: 1)
+        }
+    }
+}
+
 nonisolated enum Appearance: String, CaseIterable {
     case light, dark, system
 
@@ -153,6 +181,7 @@ nonisolated struct Look: Hashable {
     var typeface = Typeface.iowan
     var leading = Leading.normal
     var paper = Paper.ivory
+    var jesus = JesusColor.normal
 
     @MainActor private static let chosen = Chosen()
     /// What buttons and cards are coloured after. Observed, so views that read a colour follow it.

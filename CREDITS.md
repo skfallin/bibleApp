@@ -15,6 +15,10 @@ License: https://creativecommons.org/licenses/by-sa/4.0/
 
 # Study credits
 
+## Public domain
+
+- **World English Bible** — eBible.org, `engwebp`, public domain. Only which part of each verse is spoken by Jesus, moved onto the Italian texts by the app.
+
 ## CC BY 4.0
 
 - **MACULA Greek Linguistic Datasets (Nestle 1904)** — Biblica, Inc. (https://github.com/Clear-Bible/macula-greek), CC BY 4.0. The Greek words of the New Testament.

@@ -75,7 +75,7 @@ Bibbia was made for iPhone Duo. Unfold the phone and you have an open book in yo
 * **Five versions, all offline.** Riveduta (1927), Diodati (1885), Bibbia della libertà (2026), Nuova Traduzione Aperta (2026) and Bibbia Aperta (2026).
 * **Only the versions you want.** Your profile says what each version is, and you can hide the ones you do not read.
 * **A pen that knows the text.** Circle, underline or highlight with a finger or Apple Pencil. The stroke snaps to the words, follows them when the text size changes, and the verse stays marked in the other versions too.
-* **Your page, your way.** Six typefaces, seven text sizes, line spacing, and six papers: three light, three dark.
+* **Your page, your way.** Six typefaces, seven text sizes, line spacing, and six papers: three light, three dark. The words of Jesus can be red or blue.
 * **Your place, kept.** Mark the verse where you stopped, and add bookmarks with notes.
 * **A gentle habit.** A daily goal in minutes or chapters, a streak that forgives rest days, nine wax seals to earn, and reminders if you want them.
 
@@ -161,7 +161,7 @@ Four round buttons sit beside the page on an open Duo and below it on an upright
 | Button | What it does |
 | --- | --- |
 | **Segnalibro** (Bookmark) | Goes back to your place, and keeps bookmarks and their notes. The clock beside each one sends a notification to bring you back to it, from ten minutes to a month later |
-| **Versione** (Version, shown as **Aa**) | Tap to change version. Hold to change typeface, size, spacing, paper and zoom |
+| **Versione** (Version, shown as **Aa**) | Tap to change version. Hold to change typeface, size, spacing, paper, the colour of the words of Jesus and zoom |
 | **Penna** (Pen) | Opens the pen, the highlighter and the eraser |
 | **Indice** (Index) | Opens the books and chapters, and your profile |
 
@@ -189,6 +189,12 @@ The Greek and Hebrew words of the study are in `Resources/Study`, and their Ital
 ```sh
 python3 -I tools/studio.py FOLDER
 python3 tools/allinea.py
+```
+
+Which words are spoken by Jesus is in `Resources/Study/jesus.json`, taken from the World English Bible. To build it again, unzip `engwebp_usfm.zip` from `https://ebible.org/Scriptures/` into a folder, and run:
+
+```sh
+python3 -I tools/gesu.py FOLDER
 ```
 
 The second command learns from the bundled versions which Italian words translate each Greek or Hebrew word, and writes the two `-links.json` files. It takes about a minute.
@@ -273,7 +279,7 @@ Project Link: [https://github.com/skfallin/bibleApp](https://github.com/skfallin
 <!-- ACKNOWLEDGMENTS -->
 ## Acknowledgments
 
-* [eBible.org](https://ebible.org) for the three public-domain Italian texts
+* [eBible.org](https://ebible.org) for the three public-domain Italian texts, and for the World English Bible, which marks the words of Jesus
 * [Nuova Traduzione Aperta (NTA)](https://nta-nuova-traduzione-aperta.github.io) and [Open Translation Bible](https://openbible.uk) for the two CC BY-SA 4.0 Italian texts
 * Winkfold avatars by Aditya ([adityakodez](https://github.com/adityakodez))
 * [Best-README-Template](https://github.com/othneildrew/Best-README-Template)

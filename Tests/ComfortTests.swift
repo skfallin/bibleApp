@@ -45,13 +45,14 @@ struct ComfortTests {
         reader.typeface = .georgia
         reader.leading = .wide
         reader.paper = .sepia
+        reader.jesus = .blue
         reader.appearance = .dark
         #expect(reader.paper == .night)
         reader.paper = .slate
         reader.zoom = 1.5
         reader.stop = Stop(version: .riveduta, book: "JOH", verse: 3016)
         let again = Reader(defaults: defaults)
-        #expect(again.look == Look(typeface: .georgia, leading: .wide, paper: .slate))
+        #expect(again.look == Look(typeface: .georgia, leading: .wide, paper: .slate, jesus: .blue))
         #expect(again.zoom == 1.5)
         #expect(again.stop == reader.stop)
         again.appearance = .system

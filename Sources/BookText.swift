@@ -19,7 +19,9 @@ nonisolated enum BookText {
     }
 
     static func load(_ book: Book, _ version: Version, size: CGFloat = 18, look: Look = Look()) -> NSAttributedString {
-        compose(name: book.name, chapters: verses(book, version), size: size, marksAddedWords: version == .diodati, look: look)
+        let verses = verses(book, version)
+        return compose(name: book.name, chapters: verses, size: size, marksAddedWords: version == .diodati, look: look,
+                       jesus: look.jesus == .normal ? [:] : Speech.ranges(book.code, version, in: verses))
     }
 
     /// How many characters into its verse a word is, counting the number of the verse or of the chapter.
@@ -49,7 +51,8 @@ nonisolated enum BookText {
         }.filter { !$0.text.isEmpty }
     }
 
-    static func compose(name: String, chapters: [[String]], size: CGFloat, marksAddedWords: Bool = false, look: Look = Look()) -> NSAttributedString {
+    static func compose(name: String, chapters: [[String]], size: CGFloat, marksAddedWords: Bool = false, look: Look = Look(),
+                        jesus: [Int: [Range<Int>]] = [:]) -> NSAttributedString {
         let face = look.typeface, ink = look.paper.ink, accent = look.paper.accent
         let font = UIFont(name: face.roman, size: size) ?? .systemFont(ofSize: size)
         let italic = UIFont(name: face.italic, size: size) ?? .italicSystemFont(ofSize: size)
@@ -82,10 +85,16 @@ nonisolated enum BookText {
                         .font: numeral, .foregroundColor: accent, .baselineOffset: size * 0.32,
                         .paragraphStyle: body, .verse: id]))
                 }
+                let start = out.length
                 for part in words(verse, marksAddedWords: marksAddedWords) + [(" ", false)] {
                     out.append(NSAttributedString(string: part.text, attributes: [
                         .font: part.added ? italic : font, .foregroundColor: ink, .paragraphStyle: body, .verse: id,
                         .languageIdentifier: "it"]))
+                }
+                if let colour = look.jesus.ink(on: look.paper) {
+                    for said in jesus[id] ?? [] {
+                        out.addAttribute(.foregroundColor, value: colour, range: NSRange(location: start + said.lowerBound, length: said.count))
+                    }
                 }
             }
             // The chapter's last space becomes the end of its paragraph.
