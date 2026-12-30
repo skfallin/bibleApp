@@ -86,7 +86,7 @@ struct VersionsPanel: View {
     private var importing: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Aggiungi una tua Bibbia").font(.book(19)).accessibilityAddTraits(.isHeader)
-            small("Per la Nuova Riveduta e la Riveduta 2020, che sono protette da copyright. Serve il file già preparato sul Mac: un PDF così com’è non si può leggere.")
+            small("Per la Nuova Riveduta, la Riveduta 2020 e la CEI 2008, che sono protette da copyright. Serve il file già preparato sul Mac: un PDF così com’è non si può leggere.")
             Button("Importa una Bibbia") { isChoosing = true }.buttonStyle(Chip(selected: false))
         }
     }

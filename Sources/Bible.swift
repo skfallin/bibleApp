@@ -4,9 +4,9 @@ nonisolated enum Version: String, Codable, CaseIterable, Sendable {
     // The raw value is the folder in Resources/Bible.
     case riveduta = "riv", diodati = "dio", libera = "fbl", nta = "nta", aperta = "otb"
     /// Not in the app, see OwnBible.
-    case nuova = "nr", riveduta2020 = "r20"
+    case nuova = "nr", riveduta2020 = "r20", cei = "cei"
 
-    var isOwn: Bool { self == .nuova || self == .riveduta2020 }
+    var isOwn: Bool { self == .nuova || self == .riveduta2020 || self == .cei }
     /// Those that come with the app.
     static let bundled = allCases.filter { !$0.isOwn }
     var isAvailable: Bool { !isOwn || FileManager.default.fileExists(atPath: OwnBible.folder(self).path) }
@@ -20,6 +20,7 @@ nonisolated enum Version: String, Codable, CaseIterable, Sendable {
         case .aperta: "Bibbia Aperta"
         case .nuova: "Nuova Riveduta"
         case .riveduta2020: "Riveduta 2020"
+        case .cei: "CEI 2008"
         }
     }
     /// For the margin of the page.
@@ -32,6 +33,7 @@ nonisolated enum Version: String, Codable, CaseIterable, Sendable {
         case .aperta: "Ap."
         case .nuova: "N. Riv."
         case .riveduta2020: "Riv. 20"
+        case .cei: "CEI"
         }
     }
     /// Nil when the name already says it.
@@ -43,7 +45,7 @@ nonisolated enum Version: String, Codable, CaseIterable, Sendable {
         case .nta: "2026"
         case .aperta: "2026"
         case .nuova: "1994"
-        case .riveduta2020: nil
+        case .riveduta2020, .cei: nil
         }
     }
     var note: String? {
@@ -64,11 +66,20 @@ nonisolated enum Version: String, Codable, CaseIterable, Sendable {
         case .aperta: "Italiano di oggi, da un progetto libero che pubblica la Bibbia in più di venti lingue. È il testo da cui parte la Nuova Traduzione Aperta, e le due si somigliano molto.\n\nBibbia Aperta — Open Translation Bible, edizione italiana. CC BY-SA 4.0."
         case .nuova: "La Riveduta portata in un italiano moderno dalla Società Biblica di Ginevra, con un nuovo confronto con i testi originali. Dio è «il SIGNORE»."
         case .riveduta2020: "La Riveduta senza le parole antiche, pubblicata da ADI-Media, la casa editrice delle Assemblee di Dio in Italia. Per il resto cambia poco: Dio è ancora «l’Eterno»."
+        case .cei: "La traduzione ufficiale dei vescovi italiani, quella che si legge a messa. È cattolica: ha anche Tobia, Giuditta, Sapienza e gli altri libri aggiunti, e nei Salmi conta il titolo come versetto."
         }
     }
-    var parts: [Part] { self == .libera ? Part.allCases : [.old, .new] }
+    var parts: [Part] { self == .libera || self == .cei ? Part.allCases : [.old, .new] }
     /// In reading order.
-    var books: [Book] { parts.flatMap(\.books) }
+    var books: [Book] { parts.flatMap(books(in:)) }
+    /// The books of a part, with the chapters this Bible gives them.
+    func books(in part: Part) -> [Book] {
+        guard self == .cei else { return part.books }
+        // The Catholic books end with the second of the Maccabees, and three books are divided another way.
+        let own = ["JOE": 4, "MAL": 3, "DAN": 14]
+        return part.books.filter { !["PRM", "PSX", "3MA", "4MA"].contains($0.code) }
+            .map { Book($0.code, $0.name, own[$0.code] ?? $0.chapters) }
+    }
 }
 
 nonisolated enum Part: CaseIterable, Sendable {

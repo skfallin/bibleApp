@@ -16,9 +16,9 @@ struct IndexPanel: View {
         self.profile = profile
         self.pen = pen
         self.close = close
-        let part = reader.version.parts.first { $0.books.contains { $0.code == reader.place.book } } ?? .old
+        let part = reader.version.parts.first { reader.version.books(in: $0).contains { $0.code == reader.place.book } } ?? .old
         _part = State(initialValue: part)
-        _opened = State(initialValue: part.books.first { $0.code == reader.place.book && $0.chapters > 1 })
+        _opened = State(initialValue: reader.version.books(in: part).first { $0.code == reader.place.book && $0.chapters > 1 })
     }
 
     var body: some View {
@@ -59,7 +59,7 @@ struct IndexPanel: View {
             ScrollViewReader { scroll in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
-                        ForEach(part.books, id: \.self) { book in row(book, scroll) }
+                        ForEach(reader.version.books(in: part), id: \.self) { book in row(book, scroll) }
                     }
                     .padding(.horizontal, 20)
                     .padding(.bottom, 16)
@@ -81,7 +81,7 @@ struct IndexPanel: View {
     }
 
     private func showPlace(_ scroll: ScrollViewProxy) {
-        guard let book = part.books.first(where: { $0.code == reader.place.book }) else { return }
+        guard let book = reader.version.books(in: part).first(where: { $0.code == reader.place.book }) else { return }
         scroll.scrollTo(book, anchor: .top)
         // Deep in a long book the chapter would be below the card. The same share of grid and card meet, so it lands in view.
         if opened == book, currentChapter > 30 {

@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Turns your own Nuova Riveduta (the laparola.net PDF) or Riveduta 2020 (it_irb20.json) into a file the app can bring in.
+"""Turns your own Nuova Riveduta (the laparola.net PDF), Riveduta 2020 (it_irb20.json)
+or CEI 2008 (cei.json) into a file the app can bring in.
 
 The text is under copyright: keep the file for yourself, and never in this repository. The PDF needs poppler
 (`brew install poppler`). Run with:
 
     python3 -I tools/own_bible.py Bibbia.pdf ~/Documents/NuovaRiveduta.json
     python3 -I tools/own_bible.py it_irb20.json ~/Documents/Riveduta2020.json
+    python3 -I tools/own_bible.py cei.json ~/Documents/CEI2008.json
 """
 import html
 import json
@@ -18,7 +20,11 @@ import tempfile
 CODES = """GEN EXO LEV NUM DEU JOS JDG RUT 1SA 2SA 1KI 2KI 1CH 2CH EZR NEH EST JOB PSA PRO ECC SOL ISA JER LAM EZE
 DAN HOS JOE AMO OBA JON MIC NAH HAB ZEP HAG ZEC MAL MAT MAR LUK JOH ACT ROM 1CO 2CO GAL EPH PHI COL 1TH 2TH 1TI 2TI
 TIT PHM HEB JAM 1PE 2PE 1JO 2JO 3JO JUD REV""".split()
-CHAPTERS, VERSES = 1189, {"nr": 31105, "r20": 31106}
+CHAPTERS, VERSES = {"nr": 1189, "r20": 1189, "cei": 1338}, {"nr": 31105, "r20": 31106, "cei": 35631}
+# The Catholic books, in the order the app has them: the 66 it shares and then the added ones.
+CATHOLIC = CODES + "TOB JDT ESG WIS SIR BAR 1MA 2MA".split()
+THEIRS = {"SNG": "SOL", "EZK": "EZE", "JOL": "JOE", "NAM": "NAH", "MRK": "MAR", "JHN": "JOH", "PHP": "PHI",
+          "JAS": "JAM", "1JN": "1JO", "2JN": "2JO", "3JN": "3JO"}
 # Verses the file of the Riveduta 2020 has stuck to the end of the one before: (book, chapter, verse, how it starts).
 STUCK = [("GEN", 26, 35, "Esse furono causa"), ("1CH", 8, 40, "I figli di Ulam"), ("1CH", 11, 47, "Eliel, Obed"),
          ("JER", 15, 21, '"E ti libererò'), ("AMO", 3, 14, '"Il giorno che io'), ("1CO", 5, 13, "Quelli di fuori li")]
@@ -149,9 +155,33 @@ def riveduta_2020(file):
     return books
 
 
+def cei(found):
+    """A verse takes the number of its label: letters (1a, 1b) stay together, in the order the edition prints them.
+    A number the edition skips stays empty."""
+    books = {}
+    for book in found["books"]:
+        code = THEIRS.get(book["id"], book["id"])
+        for key, verses in book["chapters"].items():
+            into, chapter = code, int(key)
+            # Ester has the Greek text in the first ten chapters and the Hebrew one in the other ten.
+            if code == "EST":
+                into, chapter = ("ESG", chapter) if chapter <= 10 else ("EST", chapter - 10)
+            for verse in verses:
+                # "25,19" is a verse of the chapter before; "1 (9,22)" also gives the old number of a psalm.
+                m = re.fullmatch(r"(?:(\d+),)?(\d+)[a-z]?(?: \(\d+,\d+\))?", verse["label"])
+                numbers = books.setdefault(into, {}).setdefault(int(m[1] or chapter), {})
+                numbers[int(m[2])] = f'{numbers.get(int(m[2]), "")} {verse["text"]}'
+    return {code: [[" ".join(chapter.get(i, "").split()) for i in range(1, max(chapter) + 1)]
+                   for _, chapter in sorted(books[code].items())] for code in CATHOLIC}
+
+
 def main():
     source, out = sys.argv[1:]
-    version, books = ("r20", riveduta_2020(source)) if source.endswith(".json") else ("nr", Reading().read(source))
+    if not source.endswith(".json"):
+        version, books = "nr", Reading().read(source)
+    else:
+        found = json.loads(pathlib.Path(source).read_text(encoding="utf-8-sig"))
+        version, books = ("cei", cei(found)) if isinstance(found, dict) else ("r20", riveduta_2020(source))
     for chapter in (c for chapters in books.values() for c in chapters):
         for i in range(len(chapter) - 1):
             # A bracket opened just before a number belongs to the next verse.
@@ -159,8 +189,9 @@ def main():
                 chapter[i], chapter[i + 1] = chapter[i][:-1].strip(), "[" + chapter[i + 1]
     chapters = [c for b in books.values() for c in b]
     verses = [v for c in chapters for v in c]
-    wrong = [v for v in verses if not v or re.search(r"\d", v.replace("numero è 666", ""))]
-    if list(books) != CODES or len(chapters) != CHAPTERS or len(verses) != VERSES[version] or wrong:
+    # The CEI skips some numbers, and writes a few in the text.
+    wrong = [] if version == "cei" else [v for v in verses if not v or re.search(r"\d", v.replace("numero è 666", ""))]
+    if list(books) != (CATHOLIC if version == "cei" else CODES) or len(chapters) != CHAPTERS[version] or len(verses) != VERSES[version] or wrong:
         sys.exit(f"Not the file this was made for: {len(books)} books, {len(chapters)} chapters, {len(verses)} verses, {len(wrong)} wrong")
     pathlib.Path(out).expanduser().write_text(json.dumps({"version": version, "books": books}, ensure_ascii=False), encoding="utf8")
     print(f"{len(books)} books, {len(chapters)} chapters, {len(verses)} verses")

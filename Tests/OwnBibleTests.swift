@@ -48,6 +48,19 @@ struct OwnBibleTests {
         #expect(OwnBible.verses(mark, .nuova, in: root) == BookText.verses(mark, .nta))
     }
 
+    @Test func theCatholicBibleComesInWithItsOwnBooks() throws {
+        var bible = File(version: "cei", books: [:])
+        for book in Version.cei.books {
+            bible.books[book.code] = Array(repeating: ["Uno", "", "Tre"], count: book.chapters)
+        }
+        #expect(Version.cei.books.count == 74)
+        #expect(Version.cei.books.first { $0.code == "DAN" }?.chapters == 14)
+        #expect(try OwnBible.bring(file { $0 = bible }, to: root) == .cei)
+        #expect(OwnBible.verses(Version.cei.books.first { $0.code == "JOE" }!, .cei, in: root).count == 4)
+        bible.books["MAR"]![0] = ["", " "]
+        #expect(throws: (any Error).self) { try OwnBible.bring(file { $0 = bible }, to: root) }
+    }
+
     @Test func withoutTheFileTheAppGoesOn() {
         #expect(OwnBible.verses(mark, .nuova, in: root).count == 16)
         let defaults = UserDefaults(suiteName: UUID().uuidString)!

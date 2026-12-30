@@ -14,7 +14,11 @@ nonisolated enum OwnBible {
             version.isOwn && version.books.allSatisfy { book in
                 guard let chapters = books[book.code], chapters.count == book.chapters else { return false }
                 // A place is chapter * 1000 + verse.
-                return chapters.allSatisfy { 1..<1000 ~= $0.count && !$0.contains { $0.allSatisfy(\.isWhitespace) } }
+                return chapters.allSatisfy { chapter in
+                    // The CEI skips a few numbers: there a verse can be empty, a chapter cannot.
+                    let blank = chapter.count { $0.allSatisfy(\.isWhitespace) }
+                    return 1..<1000 ~= chapter.count && (version == .cei ? blank < chapter.count : blank == 0)
+                }
             }
         }
     }

@@ -2,9 +2,10 @@
 /// Found by comparing the texts word by word.
 nonisolated enum Numbering {
     /// Verses first...last of the Riveduta start at `to` in the other Bible.
-    private typealias Run = (first: Int, last: Int, to: Int)
+    typealias Run = (first: Int, last: Int, to: Int)
 
     private static let runs: [Version: [String: [Run]]] = [
+        .cei: ceiRuns,
         .libera: ["ROM": [(16025, 16027, 14024)]],
         .diodati: [
             "GEN": [(35023, 35029, 35024)],
@@ -49,6 +50,7 @@ nonisolated enum Numbering {
 
     /// Verses of a Bible that belong to the verse before them in the Riveduta.
     private static let split: [Version: [String: [Int: Int]]] = [
+        .cei: ceiSplit,
         .diodati: [
             "1SA": [20043: 20042], "JDG": [5032: 5031], "MAR": [9051: 9050], "3JO": [1015: 1014], "REV": [12018: 13001],
         ],
@@ -63,19 +65,21 @@ nonisolated enum Numbering {
 
     /// Verses of the Riveduta that land on the verse of the other Bible, where the runs cannot say it.
     private static let back: [Version: [String: [Int: Int]]] = [
+        .cei: ceiBack,
         .nta: [
             "2SA": [20026: 20025], "PSA": [13006: 13005], "2CO": [13013: 13013, 13014: 13013],
         ],
     ]
 
     /// The Nuova Riveduta and the Riveduta 2020 count like the NTA, but for the verses in `split`.
-    private static func like(_ version: Version) -> Version { version.isOwn ? .nta : version }
+    private static func like(_ version: Version) -> Version { version == .nuova || version == .riveduta2020 ? .nta : version }
 
-    /// Nil when the other Bible lacks the book.
+    /// Nil when the other Bible lacks the book, or the chapter.
     static func verse(_ verse: Int, book: String, from: Version, to: Version) -> Int? {
-        guard to.books.contains(where: { $0.code == book }) else { return nil }
+        guard let target = to.books.first(where: { $0.code == book }) else { return nil }
         guard from != to else { return verse }
-        return away(home(verse, from, book), to, book)
+        let there = away(home(verse, from, book), to, book)
+        return there / 1000 > target.chapters ? nil : there
     }
 
     private static func away(_ verse: Int, _ version: Version, _ book: String) -> Int {
