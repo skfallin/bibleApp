@@ -93,7 +93,7 @@ Any iPhone with iOS 27.2 or later. On an unfolded Duo you read two facing pages;
 
 ### Privacy
 
-There is no account to create and no server of ours. Your marks, notes and reading days live on the phone, with a copy in your own private iCloud database if you use iCloud.
+There is no account to create and no server of ours. Your marks, notes and reading days live on the phone, with a copy in your own private iCloud database if you use iCloud. The full policy, in Italian, is in [`PRIVACY.md`](PRIVACY.md).
 
 ### Built With
 

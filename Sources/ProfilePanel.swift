@@ -131,7 +131,8 @@ struct ProfilePanel: View {
                     pencil($pen.pencilOnly)
                     versions
                     backup
-                    licence
+                    privacy
+                    credits
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 20)
@@ -224,17 +225,42 @@ struct ProfilePanel: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var licence: some View {
-        DisclosureGroup {
-            Text(Avatars.file("LICENSE", "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "")
-                .font(.caption)
-                .padding(.top, 8)
-        } label: {
-            Text("Volti di Winkfold, © 2026 Aditya (adityakodez), licenza MIT")
+    private var privacy: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Privacy").font(.book(19)).accessibilityAddTraits(.isHeader)
+            Text("Nessun account, nessuna pubblicità, nessun tracciamento. Chi ha fatto l’app non riceve i tuoi dati.")
                 .font(.footnote)
-                .multilineTextAlignment(.leading)
+                .foregroundStyle(Color(BookText.ink).opacity(0.75))
+            Link("Leggi l’informativa", destination: URL(string: "https://github.com/skfallin/bibleApp/blob/main/PRIVACY.md")!)
+                .buttonStyle(Chip(selected: false))
         }
+    }
+
+    /// The names, the links and the changes that the licences ask for. The whole of it is in CREDITS.md.
+    private static let credits: [LocalizedStringKey] = [
+        "**Riveduta**, **Diodati** e **Bibbia della libertà**: pubblico dominio, da [eBible.org](https://ebible.org).",
+        "**Nuova Traduzione Aperta**, derivata dalla Open Translation Bible, edizione italiana: [sito](https://nta-nuova-traduzione-aperta.github.io), licenza [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Testo convertito per l’app, senza titoli di sezione e note.",
+        "**Bibbia Aperta**, Open Translation Bible, edizione italiana: [sito](https://openbible.uk), licenza [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Testo convertito per l’app, senza titoli.",
+        "**Parole greche**: [MACULA Greek](https://github.com/Clear-Bible/macula-greek), © Biblica, licenza [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Convertite e abbinate ai versetti della Riveduta.",
+        "**Parole ebraiche e aramaiche**: [STEPBible.org](https://github.com/STEPBible/STEPBible-Data), Tyndale House, Cambridge, licenza [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Convertite, abbinate ai versetti della Riveduta e senza segni di cantillazione.",
+        "**Passi collegati**: [OpenBible.info](https://www.openbible.info/labs/cross-references/), licenza [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Solo i 20 più votati per versetto.",
+        "**Parole di Gesù**: dalla World English Bible, pubblico dominio, da [eBible.org](https://ebible.org).",
+        "**Volti**: Winkfold, © 2026 Aditya (adityakodez), licenza MIT:",
+    ]
+
+    private var credits: some View {
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(Self.credits.indices, id: \.self) { Text(Self.credits[$0]).tint(Color(BookText.accent)) }
+                Text(Avatars.file("LICENSE", "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "").font(.caption)
+            }
+            .font(.footnote)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 8)
+        } label: {
+            Text("Testi, crediti e licenze").font(.book(19))
+        }
+        .multilineTextAlignment(.leading)
         .tint(Color(BookText.ink).opacity(0.75))
-        .foregroundStyle(Color(BookText.ink).opacity(0.75))
     }
 }
