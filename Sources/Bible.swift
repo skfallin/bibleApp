@@ -9,7 +9,12 @@ nonisolated enum Version: String, Codable, CaseIterable, Sendable {
     var isOwn: Bool { self == .nuova || self == .riveduta2020 || self == .cei }
     /// Those that come with the app.
     static let bundled = allCases.filter { !$0.isOwn }
+    #if STORE
+    // The cases stay, for the marks made on them that come from iCloud.
+    var isAvailable: Bool { !isOwn }
+    #else
     var isAvailable: Bool { !isOwn || FileManager.default.fileExists(atPath: OwnBible.folder(self).path) }
+    #endif
 
     var name: String {
         switch self {

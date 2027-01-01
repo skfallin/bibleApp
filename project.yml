@@ -2,7 +2,16 @@ name: Bibbia
 options:
   bundleIdPrefix: com.skfallin
   deploymentTarget: {iOS: "27.2"}
+# The Store ones make the app for the App Store: without the import of a Bible, and beside the other app on the same iPhone.
+configs: {Debug: debug, Release: release, Store Debug: debug, Store: release}
+settingGroups:
+  store:
+    SWIFT_ACTIVE_COMPILATION_CONDITIONS: STORE
+    EXCLUDED_SOURCE_FILE_NAMES: [OwnBible.swift, OwnBibleTests.swift]
 settings:
+  configs:
+    Store Debug: {groups: [store], base: {SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG STORE}}
+    Store: {groups: [store]}
   base:
     SWIFT_VERSION: "6.0"
     SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
@@ -37,6 +46,9 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.skfallin.bibbia
         TARGETED_DEVICE_FAMILY: "1"
+      configs:
+        Store Debug: {PRODUCT_BUNDLE_IDENTIFIER: com.skfallin.bibbia.store}
+        Store: {PRODUCT_BUNDLE_IDENTIFIER: com.skfallin.bibbia.store}
   BibbiaTests:
     type: bundle.unit-test
     platform: iOS
@@ -47,3 +59,10 @@ schemes:
   Bibbia:
     build: {targets: {Bibbia: all, BibbiaTests: [test]}}
     test: {targets: [BibbiaTests]}
+  Bibbia Store:
+    build: {targets: {Bibbia: all, BibbiaTests: [test]}}
+    run: {config: Store Debug}
+    test: {config: Store Debug, targets: [BibbiaTests]}
+    profile: {config: Store}
+    analyze: {config: Store Debug}
+    archive: {config: Store}

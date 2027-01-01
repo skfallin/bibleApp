@@ -135,10 +135,10 @@ The Xcode project is generated from `project.yml`, so it is not in the repo. The
    xcodegen generate
    open Bibbia.xcodeproj
    ```
-3. Choose an iPhone simulator and press Run. The simulator needs no developer account.
+3. Choose the `Bibbia` scheme and an iPhone simulator, and press Run. The simulator needs no developer account.
 4. To run it on your own iPhone, first change these values in `project.yml` to your own, then run `xcodegen generate` again:
    * `DEVELOPMENT_TEAM`
-   * `PRODUCT_BUNDLE_IDENTIFIER`
+   * `PRODUCT_BUNDLE_IDENTIFIER` of the `Bibbia` target
    * the iCloud container `iCloud.com.skfallin.bibbia`, which is also named in `Sources/Cloud.swift`
 
    iCloud and push notifications need a paid Apple Developer account.
@@ -205,16 +205,44 @@ python3 -I tools/gesu.py FOLDER
 
 The second command learns from the bundled versions which Italian words translate each Greek or Hebrew word, and writes the two `-links.json` files. It takes about a minute.
 
-### Bring in your own Nuova Riveduta or Riveduta 2020
+### Import a Bible of your own
 
-The Nuova Riveduta (1994) and the Riveduta 2020 are under copyright, so they are not in the app or in this repository. If you own the laparola.net PDF of the first (it needs `brew install poppler`) or the `it_irb20.json` file of the second, turn it into a file for the app on your Mac:
+This repository contains no Bible under copyright, neither the original nor a converted one. What it has is the tool that turns a file you own into one the app can import, on your Mac:
 
-```sh
-python3 -I tools/own_bible.py Bibbia.pdf ~/Documents/NuovaRiveduta.json
-python3 -I tools/own_bible.py it_irb20.json ~/Documents/Riveduta2020.json
+| You have | It becomes |
+| --- | --- |
+| The laparola.net PDF of the Nuova Riveduta (needs `brew install poppler`) | `NuovaRiveduta.json` |
+| `it_irb20.json`, the Riveduta 2020 | `Riveduta2020.json` |
+| `cei.json`, the CEI 2008 | `CEI2008.json` |
+
+1. Convert the file: first the one you have, then the one to write.
+   ```sh
+   python3 -I tools/own_bible.py Bibbia.pdf ~/Documents/NuovaRiveduta.json
+   python3 -I tools/own_bible.py it_irb20.json ~/Documents/Riveduta2020.json
+   python3 -I tools/own_bible.py cei.json ~/Documents/CEI2008.json
+   ```
+2. Send the new file to your iPhone.
+3. In the app open **Indice**, your profile, **Versioni della Bibbia** (Bible versions), and tap **Importa una Bibbia** (Import a Bible).
+
+The file is JSON: `version` is `nr`, `r20` or `cei`, and `books` has, for each book code, its chapters as lists of verses. The app takes it only if it is complete:
+
+```json
+{"version": "nr", "books": {"GEN": [["verse 1", "verse 2"], ["verse 1"]], "EXO": []}}
 ```
 
-Send the file to your iPhone, then open **Indice**, your profile, **Versioni della Bibbia** (Bible versions), and tap **Importa una Bibbia** (Import a Bible). The text stays on that iPhone, out of iCloud and of its backups. Do not share the file.
+The text stays on that iPhone, out of iCloud and of its backups. These texts are under copyright: do not share the file or add it to this repository.
+
+### The App Store version
+
+One code makes two apps:
+
+| | Scheme `Bibbia` | Scheme `Bibbia Store` |
+| --- | --- | --- |
+| The five bundled versions, pen, notes, study | Yes | Yes |
+| Import a Bible of your own | Yes | Not compiled in |
+| Bundle identifier | `com.skfallin.bibbia` | `com.skfallin.bibbia.store` |
+
+If you build from this repository, use `Bibbia`: it has everything. To send the other to the App Store, choose `Bibbia Store` in Xcode, then Product > Archive. In the code, `#if STORE` marks what changes.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 

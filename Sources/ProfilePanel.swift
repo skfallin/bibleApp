@@ -78,6 +78,11 @@ private extension Cloud.Backup {
 }
 
 struct ProfilePanel: View {
+    #if STORE
+    private static let versionsHint = "Scopri cosa sono e nascondi quelle che non leggi."
+    #else
+    private static let versionsHint = "Scopri cosa sono, nascondi quelle che non leggi o importane una tua."
+    #endif
     let reader: Reader
     let profile: Profile
     let pen: Pen
@@ -192,7 +197,7 @@ struct ProfilePanel: View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Versioni della Bibbia").font(.book(19))
-                    Text("Scopri cosa sono, nascondi quelle che non leggi o importane una tua.")
+                    Text(Self.versionsHint)
                         .font(.footnote)
                         .foregroundStyle(Color(BookText.ink).opacity(0.75))
                 }

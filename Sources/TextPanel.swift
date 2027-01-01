@@ -2,6 +2,11 @@ import SwiftUI
 
 /// Which version the page shows or, apart, how it looks. The page behind changes at once.
 struct TextPanel: View {
+    #if STORE
+    private static let versionsHint = "Nel profilo, dentro l’Indice, scegli quali versioni vedere qui. Tieni premuto Aa per cambiare l’aspetto della pagina."
+    #else
+    private static let versionsHint = "Nel profilo, dentro l’Indice, scegli quali versioni vedere qui e ne importi altre. Tieni premuto Aa per cambiare l’aspetto della pagina."
+    #endif
     let reader: Reader
     let styling: Bool
     @Environment(\.dynamicTypeSize) private var type
@@ -43,7 +48,7 @@ struct TextPanel: View {
             row(version)
             Divider()
         }
-        Text("Nel profilo, dentro l’Indice, scegli quali versioni vedere qui e ne importi altre. Tieni premuto Aa per cambiare l’aspetto della pagina.")
+        Text(Self.versionsHint)
             .font(.footnote)
             .foregroundStyle(Color(BookText.ink).opacity(0.75))
             .fixedSize(horizontal: false, vertical: true)

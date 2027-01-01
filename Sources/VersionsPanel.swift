@@ -24,7 +24,9 @@ struct VersionsPanel: View {
                         small("Quelle spente non compaiono nel menu Aa. Segni e note restano, e puoi riaccenderle quando vuoi.")
                     }
                     ForEach(Version.allCases.filter(\.isAvailable), id: \.self, content: row)
+                    #if !STORE
                     importing
+                    #endif
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 20)
@@ -32,6 +34,7 @@ struct VersionsPanel: View {
         }
         .foregroundStyle(Color(BookText.ink))
         .accessibilityAction(.escape, back)
+        #if !STORE
         .fileImporter(isPresented: $isChoosing, allowedContentTypes: [.json]) { result in
             do {
                 let version = try OwnBible.bring(result.get())
@@ -55,6 +58,7 @@ struct VersionsPanel: View {
         } message: { _ in
             Text("I tuoi segni restano. Per rileggerla dovrai importare di nuovo il file.")
         }
+        #endif
     }
 
     private func row(_ version: Version) -> some View {
@@ -83,6 +87,7 @@ struct VersionsPanel: View {
         }
     }
 
+    #if !STORE
     private var importing: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Aggiungi una tua Bibbia").font(.book(19)).accessibilityAddTraits(.isHeader)
@@ -90,6 +95,7 @@ struct VersionsPanel: View {
             Button("Importa una Bibbia") { isChoosing = true }.buttonStyle(Chip(selected: false))
         }
     }
+    #endif
 
     private func small(_ text: String) -> some View {
         Text(text)
